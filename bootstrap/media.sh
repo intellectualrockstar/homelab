@@ -38,7 +38,7 @@ install_media_stack() {
 
     # Tdarr uses the same NFS identity as the media Compose services.
     install -d -m 0750 -o 1001 -g 1001 "${MEDIA_ROOT}/tdarr"
-    for service in server configs logs cache test; do
+    for service in server configs logs; do
         install -d -m 0750 -o 1001 -g 1001 "${MEDIA_ROOT}/tdarr/${service}"
     done
 

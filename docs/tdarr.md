@@ -16,13 +16,30 @@ been verified on copies.
 | Processing node | Internal CPU node (MediaNode) |
 | User/group | 1001:1001 |
 | Production library | media-library volume at /mnt/MediaLibrary (read-only) |
-| Test source | /opt/docker/media/tdarr/test mounted at /test |
-| Remux cache | /opt/docker/media/tdarr/cache mounted at /temp |
+| NFS workspace | tdarr-cache volume mounted at /work |
+| Test source | /work/test |
+| Remux cache | /work/cache |
 | State | /opt/docker/media/tdarr/{server,configs,logs} |
 | Proxy | https://tdarr.intellectualrockstar.com (see [proxy guide](../compose/proxy/tdarr.md)) |
 
 No GPU or downloads volume is required for an audio-only remux.
 The existing media NFS volume is reused without changing its driver options.
+The separate workspace NFS volume holds both test copies and remux outputs;
+only Tdarr application state remains on the VM root disk.
+
+## Prepare TrueNAS storage
+
+Create a dedicated dataset at /mnt/MediaStorage/Tdarr on 192.168.10.8.
+Suggested configuration: 500 GiB quota (verify actual available pool capacity),
+LZ4 compression and 1 MiB record size. Use the existing media-share NFSv4
+permissions and network restrictions, ensuring UID/GID 1001:1001 can create,
+rename and delete files in the dataset. Exclude disposable cache/test data
+from scheduled snapshots/backups if consistent with local policy.
+Export the dataset itself via NFS and create cache and test subdirectories
+writable by 1001:1001. Do not use the production Plex library as a cache.
+Docker mounts the export directly; no host fstab or additional VM disk
+is needed. If the NFS export is unavailable, deployment must fail rather
+than fall back to local disk.
 
 ## Install on an existing media VM
 
@@ -40,14 +57,19 @@ The largest currently identified movie is about 128 GiB. A full remux requires
 temporary storage for the entire output, not just the audio. Allow room for the
 copied test source, output, possible staging, and filesystem overhead. For a
 single worker, 300-500 GiB free is a useful starting target, not a guarantee.
-If necessary, place the test/cache bind mounts on a larger local filesystem.
+The media VM has only about 15 GiB of free root space, so never select a local
+cache path. Verify the mounted NFS workspace and its available capacity before
+enabling workers. If upgrading the original local-cache deployment, pause and
+finish existing jobs before recreating Tdarr. Change existing Tdarr library
+paths from /test and /temp to /work/test and /work/cache; do not delete old
+local test files or cache until they have been reviewed.
 
 After reviewing the diff, create directories, back up the deployed Compose
 file, validate the repository configuration, install it, and start only Tdarr:
 
 ```bash
 sudo install -d -m 0750 -o 1001 -g 1001 /opt/docker/media/tdarr
-for dir in server configs logs cache test; do
+for dir in server configs logs; do
     sudo install -d -m 0750 -o 1001 -g 1001 "/opt/docker/media/tdarr/$dir"
 done
 
@@ -62,6 +84,19 @@ sudo docker compose up -d --no-deps tdarr
 sudo docker compose ps tdarr
 sudo docker compose logs --tail=80 tdarr
 ```
+
+Check the mounted NFS volume and initialize the workspace as the application
+identity. Stop if the mount/options are not as expected, capacity is too low,
+or write tests fail:
+
+```bash
+sudo docker volume inspect tdarr-cache
+sudo docker compose exec -u 1001:1001 tdarr sh -ec 'mkdir -p /work/cache /work/test; df -h /work /work/cache /work/test; for dir in /work/cache /work/test; do p=$(mktemp "$dir/.tdarr-write-test.XXXXXX"); rm -- "$p"; done'
+```
+
+The volume must report the NFS driver options for the dedicated dataset.
+In Tdarr, explicitly set every library cache to /work/cache (never the
+container-local /temp or any local folder) before enabling processing.
 
 For new VMs, the media bootstrap creates the Tdarr directories and starts the
 service as part of the stack. For day-two image updates, use the existing
@@ -97,21 +132,21 @@ replacing high-quality existing video or discarding lossless audio.
 
 ## Commissioning in Tdarr
 
-1. Create a separate library with source /test and cache /temp. Do not enable
+1. Create a separate library with source /work/test and cache /work/cache. Do not enable
    production transcodes or select a community video-transcode preset.
    Set all workers to zero until the test flow is configured.
-2. Copy a small, representative, locally owned/authorized MKV into /test
+2. Copy a small, representative, locally owned/authorized MKV into /work/test
    (never move the original). Include later tests of both 5.1 and 7.1 sources
    and Dolby Vision. For example, after locating the actual file path inside
    the container:
 
    ```bash
-   sudo docker compose exec -u 1001:1001 tdarr sh -c 'df -h /test /temp'
-   sudo docker compose exec -u 1001:1001 tdarr cp -- "/mnt/MediaLibrary/PATH/TO/MOVIE.mkv" "/test/test.mkv"
+   sudo docker compose exec -u 1001:1001 tdarr sh -c 'df -h /work/test /work/cache'
+   sudo docker compose exec -u 1001:1001 tdarr cp -- "/mnt/MediaLibrary/PATH/TO/MOVIE.mkv" "/work/test/test.mkv"
    ```
 
 3. Create a test Flow based on Input File -> Begin Command -> Ensure Audio
-   Stream -> Execute -> Replace Original File. Only use this flow in /test.
+   Stream -> Execute -> Replace Original File. Only use this flow in /work/test.
    Set Ensure Audio Stream to the candidate encoder (eac3), appropriate
    primary language (eng for tagged English titles), channels 6, bitrate 640k
    and samplerate 48000. Inspect the plugin's source/stream selection and

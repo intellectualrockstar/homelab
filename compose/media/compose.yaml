@@ -118,8 +118,8 @@ services:
       - ./tdarr/server:/app/server
       - ./tdarr/configs:/app/configs
       - ./tdarr/logs:/app/logs
-      - ./tdarr/cache:/temp
-      - ./tdarr/test:/test
+      # Dedicated TrueNAS NFS workspace; never stage remuxes on the VM root disk.
+      - tdarr-cache:/work
       # Keep production media read-only until the audio-only flow is validated.
       - media-library:/mnt/MediaLibrary:ro
     restart: unless-stopped
@@ -144,3 +144,11 @@ volumes:
       type: nfs
       o: addr=192.168.10.8,nfsvers=4,rw,hard
       device: ":/mnt/MediaStorage/PlexLibrary"
+
+  tdarr-cache:
+    name: tdarr-cache
+    driver: local
+    driver_opts:
+      type: nfs
+      o: addr=192.168.10.8,nfsvers=4,rw,hard
+      device: ":/mnt/MediaStorage/Tdarr"

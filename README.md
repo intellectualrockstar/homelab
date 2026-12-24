@@ -76,8 +76,8 @@ The updater validates the stack name, updates Ubuntu packages, pulls current ima
 ### Tdarr audio compatibility
 
 Tdarr runs on the media automation VM with an internal CPU node. The shared Plex
-library is read-only by default; a local writable test library and remux cache
-allow safe commissioning before production processing is enabled. The goal is
+library is read-only by default; a dedicated Docker-managed TrueNAS NFS volume
+provides the writable test library and remux cache for safe commissioning before production processing is enabled. The goal is
 to preserve video and original lossless soundtracks while adding a compatible
 surround track for the Sony OLED's native Plex app.
 

@@ -67,11 +67,22 @@ The updater validates the stack name, updates Ubuntu packages, pulls current ima
 
 ## Current stacks
 
-- **Media automation:** Sonarr, Radarr, Prowlarr, SABnzbd, and Seerr
+- **Media automation:** Sonarr, Radarr, Bazarr, Prowlarr, SABnzbd, Seerr, and Tdarr
 - **Plex:** host-networked media server with read-only NFS media
 - **Nginx Proxy Manager:** reverse proxy and certificate management
 - **Technitium:** DNS and DHCP using host networking
 - **Backrest + Restic REST Server:** backup administration and NFS-backed repository storage (Work in Progress)
+
+### Tdarr audio compatibility
+
+Tdarr runs on the media automation VM with an internal CPU node. The shared Plex
+library is read-only by default; a local writable test library and remux cache
+allow safe commissioning before production processing is enabled. The goal is
+to preserve video and original lossless soundtracks while adding a compatible
+surround track for the Sony OLED's native Plex app.
+
+- [Deployment and audio-only commissioning guide](docs/tdarr.md)
+- [Nginx Proxy Manager, DNS and Homarr configuration](compose/proxy/tdarr.md)
 
 ### Plex NFS startup recovery
 

@@ -97,3 +97,6 @@ compose.override.yaml
 # Python
 __pycache__/
 *.pyc
+
+# Tdarr runtime state, credentials, cache and test media
+/compose/media/tdarr/

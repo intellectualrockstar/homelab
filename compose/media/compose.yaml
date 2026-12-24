@@ -96,6 +96,38 @@ services:
       retries: 3
     restart: unless-stopped
 
+  tdarr:
+    container_name: tdarr
+    hostname: tdarr
+    image: ghcr.io/haveagitgat/tdarr:latest
+    ports:
+      - "8265:8265"
+    environment:
+      PUID: "1001"
+      PGID: "1001"
+      TZ: America/New_York
+      serverIP: 0.0.0.0
+      serverPort: "8266"
+      webUIPort: "8265"
+      internalNode: "true"
+      inContainer: "true"
+      ffmpegVersion: "8"
+      nodeName: MediaNode
+      auth: "true"
+    volumes:
+      - ./tdarr/server:/app/server
+      - ./tdarr/configs:/app/configs
+      - ./tdarr/logs:/app/logs
+      - ./tdarr/cache:/temp
+      - ./tdarr/test:/test
+      # Keep production media read-only until the audio-only flow is validated.
+      - media-library:/mnt/MediaLibrary:ro
+    restart: unless-stopped
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "5"
+
 volumes:
   downloads:
     name: media-downloads

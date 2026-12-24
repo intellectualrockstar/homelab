@@ -36,6 +36,12 @@ install_media_stack() {
         install -d -m 0750 -o 1000 -g 1000 "${MEDIA_ROOT}/${service}"
     done
 
+    # Tdarr uses the same NFS identity as the media Compose services.
+    install -d -m 0750 -o 1001 -g 1001 "${MEDIA_ROOT}/tdarr"
+    for service in server configs logs cache test; do
+        install -d -m 0750 -o 1001 -g 1001 "${MEDIA_ROOT}/tdarr/${service}"
+    done
+
     install -m 0640 "${COMPOSE_SOURCE}" "${COMPOSE_TARGET}"
 
     docker compose -f "${COMPOSE_TARGET}" pull
@@ -49,7 +55,7 @@ verify_media_stack() {
 
     docker compose -f "${COMPOSE_TARGET}" ps
 
-    for service in sonarr radarr prowlarr sabnzbd seerr; do
+    for service in sonarr radarr prowlarr sabnzbd seerr tdarr; do
         docker compose -f "${COMPOSE_TARGET}" ps --status running --services |
             grep -qx "${service}" ||
             die "Media container is not running: ${service}"

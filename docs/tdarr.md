@@ -1,0 +1,159 @@
+# Tdarr: Sony Plex audio compatibility
+
+Tdarr is deployed as part of the media stack on the management VM.
+The initial deployment is deliberately read-only with respect to production
+media. Tdarr must not be allowed to modify the library until a test flow has
+been verified on copies.
+
+## Deployment layout
+
+| Component | Value |
+| --- | --- |
+| Runtime Compose | /opt/docker/media/compose.yaml |
+| Image | ghcr.io/haveagitgat/tdarr:latest |
+| Web UI | TCP 8265 |
+| Node API | TCP 8266, internal only (not published) |
+| Processing node | Internal CPU node (MediaNode) |
+| User/group | 1001:1001 |
+| Production library | media-library volume at /mnt/MediaLibrary (read-only) |
+| Test source | /opt/docker/media/tdarr/test mounted at /test |
+| Remux cache | /opt/docker/media/tdarr/cache mounted at /temp |
+| State | /opt/docker/media/tdarr/{server,configs,logs} |
+| Proxy | https://tdarr.intellectualrockstar.com (see [proxy guide](../compose/proxy/tdarr.md)) |
+
+No GPU or downloads volume is required for an audio-only remux.
+The existing media NFS volume is reused without changing its driver options.
+
+## Install on an existing media VM
+
+Run from the root of an up-to-date checkout of this repository on the media VM.
+Check that the VM's live Compose file matches the repository (apart from the
+intended Tdarr addition). Preserve any local changes; do not blindly overwrite
+them. Check disk capacity before processing files.
+
+```bash
+sudo diff -u /opt/docker/media/compose.yaml compose/media/compose.yaml
+df -h /opt/docker/media
+```
+
+The largest currently identified movie is about 128 GiB. A full remux requires
+temporary storage for the entire output, not just the audio. Allow room for the
+copied test source, output, possible staging, and filesystem overhead. For a
+single worker, 300-500 GiB free is a useful starting target, not a guarantee.
+If necessary, place the test/cache bind mounts on a larger local filesystem.
+
+After reviewing the diff, create directories, back up the deployed Compose
+file, validate the repository configuration, install it, and start only Tdarr:
+
+```bash
+sudo install -d -m 0750 -o 1001 -g 1001 /opt/docker/media/tdarr
+for dir in server configs logs cache test; do
+    sudo install -d -m 0750 -o 1001 -g 1001 "/opt/docker/media/tdarr/$dir"
+done
+
+sudo cp -a /opt/docker/media/compose.yaml "/opt/docker/media/compose.yaml.bak.$(date +%Y%m%d-%H%M%S)"
+sudo docker compose -f compose/media/compose.yaml config --quiet
+sudo install -m 0640 compose/media/compose.yaml /opt/docker/media/compose.yaml
+
+cd /opt/docker/media
+sudo docker compose config --quiet
+sudo docker compose pull tdarr
+sudo docker compose up -d --no-deps tdarr
+sudo docker compose ps tdarr
+sudo docker compose logs --tail=80 tdarr
+```
+
+For new VMs, the media bootstrap creates the Tdarr directories and starts the
+service as part of the stack. For day-two image updates, use the existing
+update-stack.sh media command after finishing active jobs.
+
+Open the Web UI from the trusted management network and immediately create
+the initial admin account. Until that account exists, a reachable client could
+register as the first administrator. Keep ports off the public Internet.
+The internal node gets its own API key; do not commit credentials or runtime
+state. See [authentication](https://docs.tdarr.io/docs/other/authentication/).
+
+## Audio-only policy
+
+The Sony XR-77A80J native Plex application has been observed to reject TrueHD
+passthrough and sometimes fall back from DTS-HD MA to transcoded FLAC, resulting
+in stereo at the receiver. The target is reliable discrete surround without
+replacing high-quality existing video or discarding lossless audio.
+
+- Keep every original video stream; use stream copy, never a video encoder.
+- Keep original TrueHD/Atmos, DTS-HD MA/DTS:X, other audio, subtitles,
+  attachments, chapters, and metadata. Verify Dolby Vision and HDR survive
+  the remux rather than assuming that they do.
+- Prefer a verified existing compatible primary-language surround track.
+  Do not use commentary, descriptive audio, or unrelated languages as the
+  source. Add one fallback only if no suitable compatible track exists.
+- Candidate fallback: EAC3 5.1 (six channels), 640 kbps, 48 kHz.
+  Test AC3 5.1 at 640 kbps as an alternative if EAC3 does not behave reliably.
+  Do not upmix stereo-only material. A normal FFmpeg EAC3 encode does not
+  preserve TrueHD Atmos object metadata; keep the original track.
+- Set the verified compatible track as default in production, not merely
+  the first six-channel stream. Preserve other disposition flags.
+- Skip already-compliant files and verify a second pass makes no changes.
+
+## Commissioning in Tdarr
+
+1. Create a separate library with source /test and cache /temp. Do not enable
+   production transcodes or select a community video-transcode preset.
+   Set all workers to zero until the test flow is configured.
+2. Copy a small, representative, locally owned/authorized MKV into /test
+   (never move the original). Include later tests of both 5.1 and 7.1 sources
+   and Dolby Vision. For example, after locating the actual file path inside
+   the container:
+
+   ```bash
+   sudo docker compose exec -u 1001:1001 tdarr sh -c 'df -h /test /temp'
+   sudo docker compose exec -u 1001:1001 tdarr cp -- "/mnt/MediaLibrary/PATH/TO/MOVIE.mkv" "/test/test.mkv"
+   ```
+
+3. Create a test Flow based on Input File -> Begin Command -> Ensure Audio
+   Stream -> Execute -> Replace Original File. Only use this flow in /test.
+   Set Ensure Audio Stream to the candidate encoder (eac3), appropriate
+   primary language (eng for tagged English titles), channels 6, bitrate 640k
+   and samplerate 48000. Inspect the plugin's source/stream selection and
+   generated FFmpeg command; if a compatible AC3/EAC3 track already exists,
+   or the source language/channel layout is ambiguous, skip the file for now.
+   Do not add stream-removal, video-encoding, or force-conform steps.
+   The basic test flow is not yet the fully automated production policy:
+   codec-aware default disposition, commentary exclusion and skipping existing
+   compatible alternatives must be validated/configured before rollout.
+4. Enable one CPU transcode worker (zero GPU workers) and process one test
+   copy. Inspect the job report to confirm original streams are copied and
+   only the newly added audio is encoded. Pause on unexpected commands.
+5. Compare the original and processed files with FFprobe/MediaInfo, check
+   stream count/language/title/dispositions, chapters, duration, video packet
+   integrity and DV/HDR metadata. The test output should contain all original
+   streams plus at most one fallback track; container metadata can change
+   during remux. Check a second pass does not create duplicates.
+6. Make the test result available to a temporary Plex library (copy to a
+   separate test location accessible to Plex; do not overwrite the original).
+   Select the new track manually. Confirm Direct Play/passthrough, discrete
+   5.1 on the Denon, and HDR/Dolby Vision playback. Confirm the final default
+   track selection with a fresh playback session.
+
+Plugin reference:
+[Ensure Audio Stream](https://docs.tdarr.io/docs/plugins/flow-plugins/index/ffmpegCommand/Ensure%20Audio%20Stream/).
+Use [official Docker instructions](https://docs.tdarr.io/docs/installation/docker/run-compose/)
+for image and node options.
+
+## Production gate
+
+Do not remove the :ro suffix from the shared media volume until all test
+criteria pass, the production flow is reviewed, free capacity is confirmed,
+and a recovery plan (for example, a TrueNAS snapshot with adequate available
+space and retention) is in place. Make the change intentionally in Git,
+redeploy Tdarr only, and start with one CPU worker and a small batch.
+Pause conflicting media automation upgrades for files being processed; remuxing
+rewrites files and may break hardlinks. Avoid concurrently processing or
+replacing the same file. Monitor cache space, network bandwidth and playback.
+
+The 122 TrueHD titles found by Radarr's metadata audit are candidates, not a
+complete stream-level inventory; some already have compatible audio.
+Do not initiate bulk replacement searches during commissioning. If the
+fallback-track strategy is adopted, reconsider the TrueHD release restriction
+so future lossless sources can still be acquired through the user's authorized
+media workflow.

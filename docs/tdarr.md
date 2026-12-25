@@ -13,7 +13,7 @@ is complete.
 | Runtime Compose | /opt/docker/media/compose.yaml |
 | Image | ghcr.io/haveagitgat/tdarr:latest |
 | Web UI | TCP 8265 |
-| Node API | TCP 8266, host loopback only (SSH tunnel for remote nodes) |
+| Node API | TCP 8266, published for direct authenticated native-node connections on trusted networks; restrict via firewall |
 | Processing node | Internal CPU node (MediaNode) |
 | User/group | 1001:1001 |
 | Production library (inside Tdarr container) | media-library subpath TV_Shows at /mnt/MediaLibrary/TV_Shows (read-write) |

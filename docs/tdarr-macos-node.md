@@ -10,7 +10,7 @@ For a fresh deployment, complete the [Docker server installation guide](tdarr.md
 first, including creating the TrueNAS NFS export, starting the Tdarr container,
 initializing /work/cache and /work/test inside it, and creating the admin account.
 Do not mount NFS on MediaManager itself: Compose mounts the named volumes
-and the server sees /mnt/MediaLibrary and /work inside its container.
+and the server sees /mnt/MediaLibrary/TV_Shows and /work inside its container.
 The Mac commands below are only for the separate native macOS node.
 
 For secure remote-node commissioning, the node API is published on the Linux
@@ -44,39 +44,41 @@ trusted-network address http://192.168.51.15:8265 if proxy setup is pending).
 Record the running Tdarr version and create a separate API key at
 Tools -> API Keys for the Mac. Keep the value private.
 
-## Mac: mount the NFS shares
+## Mac: mount the SMB shares
 
-Use Terminal on the Mac only. These are temporary mounts, not local cache
-directories. The source is deliberately read-only on BOTH machines while
-commissioning.
+The TrueNAS storage NFS VLAN (192.168.10.0/24) is isolated from the Mac.
+Use the existing authenticated SMB shares from the client network instead.
+Mount PlexLibrary and tdarr via Finder -> Go -> Connect to Server using
+the actual TrueNAS LAN hostname/address and the authorized SMB user.
+Verify the actual mount points; the deployed Mac uses
+`/Volumes/PlexLibrary` and `/Volumes/tdarr`.
 
 ```bash
-sudo mkdir -p /Volumes/TdarrMedia /Volumes/TdarrWork
-sudo mount -t nfs -o vers=4,resvport,ro 192.168.10.8:/mnt/MediaStorage/PlexLibrary /Volumes/TdarrMedia
-sudo mount -t nfs -o vers=4,resvport,rw 192.168.10.8:/mnt/MediaStorage/Tdarr /Volumes/TdarrWork
-mount | grep -E '/Volumes/Tdarr(Media|Work)'
-df -h /Volumes/TdarrMedia /Volumes/TdarrWork
-id
-ls -ld /Volumes/TdarrMedia /Volumes/TdarrWork/{cache,test}
+mount | grep -i smbfs
+df -h /Volumes/PlexLibrary /Volumes/tdarr
+ls -ld /Volumes/PlexLibrary/TV_Shows /Volumes/tdarr/{cache,test}
 ```
 
-Run access checks as the actual Mac user (not sudo):
+Never create local substitute directories if a share is unavailable.
+Run access tests as the normal Mac user, not sudo:
 
 ```bash
-ls /Volumes/TdarrMedia/TV_Shows >/dev/null &&
-for dir in /Volumes/TdarrWork/cache /Volumes/TdarrWork/test; do
+for dir in /Volumes/tdarr/cache /Volumes/tdarr/test; do
     probe=$(mktemp "$dir/.mac-node-test.XXXXXX") || break
-    rm -- "$probe" || break
+    mv -- "$probe" "$probe.renamed" || break
+    rm -- "$probe.renamed" || break
     echo "Writable: $dir"
 done
 ```
 
-Both directories must report Writable, and the mounts must be verified as
-NFS before working. If access fails, stop; the Mac UID/GID may differ from
-MediaManager's 1001:1001. Check TrueNAS export restrictions and permissions
-for this Mac, granting the least privileges required. Do not make the
-production share world-writable or run the node as root to bypass access
-checks. Do not enable any worker until these checks pass.
+Before production work, verify the same read/create/rename/delete access
+in representative TV series directories. The SMB account belongs to the
+media group; verify TrueNAS ACLs where needed. Files copied from restrictive
+sources may need group access on the disposable test copies. Do not apply
+recursive chmod/chown to the production library or disable Gatekeeper.
+The Mac's existing PlexLibrary share may also expose Movies; the Tdarr
+production library must point only at TV_Shows and must not be enabled
+until the pilot is validated.
 
 ## Mac: SSH tunnel
 
@@ -121,20 +123,20 @@ existing settings; merge these fields, using the actual API key locally:
 
 ```json
 {
-  "nodeName": "M4-Max-MBP",
+  "nodeName": "DBI-CJMBP",
   "serverURL": "http://127.0.0.1:8266",
   "nodeType": "mapped",
   "startPaused": true,
   "apiKey": "YOUR_PRIVATE_NODE_KEY",
   "pathTranslators": [
-    {"server": "/mnt/MediaLibrary", "node": "/Volumes/TdarrMedia"},
-    {"server": "/work", "node": "/Volumes/TdarrWork"}
+    {"server": "/mnt/MediaLibrary/TV_Shows", "node": "/Volumes/PlexLibrary/TV_Shows"},
+    {"server": "/work", "node": "/Volumes/tdarr"}
   ]
 }
 ```
 
 Restrict config file permissions (chmod 600) and do not commit the local key.
-Restart the node and confirm M4-Max-MBP appears in the server's Nodes panel.
+Restart the node and confirm DBI-CJMBP appears in the server's Nodes panel.
 Keep CPU and GPU transcode worker counts at zero until the test flow is ready.
 The server and node need the same shared cache and source, even though paths
 differ. See [path translators](https://docs.tdarr.io/docs/nodes/path-translators/).
@@ -142,7 +144,7 @@ differ. See [path translators](https://docs.tdarr.io/docs/nodes/path-translators
 ## Test encoding
 
 Use the separate /work/test server library and /work/cache on NFS. The
-production library must remain read-only. Verify the node detects
+production library processing must remain disabled during testing. Verify the node detects
 hevc_videotoolbox via Tdarr's hardware encoder check and confirm the job
 report actually uses it. Test a copied, representative H.264 episode with
 one hardware transcode worker, keeping audio and subtitles and resolution
@@ -151,5 +153,5 @@ considering production processing. Do not convert reference-quality films,
 already-HEVC streams or HDR/Dolby Vision in the initial video workflow.
 
 Pause and finish active jobs before disconnecting the tunnel or unmounting
-the NFS shares. Use wired Ethernet and keep the Mac awake during work.
+the SMB shares. Use wired Ethernet and keep the Mac awake during work.
 The VM internal node remains available when the Mac is disconnected.

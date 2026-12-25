@@ -13,13 +13,15 @@ Do not mount NFS on MediaManager itself: Compose mounts the named volumes
 and the server sees /mnt/MediaLibrary/TV_Shows and /work inside its container.
 The Mac commands below are only for the separate native macOS node.
 
-For secure remote-node commissioning, the node API is published on the Linux
-host's loopback address only. Access it through an SSH local-forwarding
-tunnel, not Nginx Proxy Manager. No public or LAN-wide node API listener is
-needed. The existing web UI route is unchanged.
+The node API is published on TCP 8266 on the MediaManager host without a
+specific interface binding, consistent with the media stack. Native nodes
+connect directly over the trusted network, not through an SSH tunnel or
+Nginx Proxy Manager. Restrict TCP 8266 to authorized clients at the network
+firewall and keep it off the public Internet. The web UI route is unchanged.
 
-If the server is already installed but its Compose lacks the loopback
-node API mapping, pause/finish any active Tdarr work on MediaManager. Review the Compose diff
+If the server is already installed but its Compose still binds the node API
+to loopback or does not publish it, pause/finish any active Tdarr work on
+MediaManager. Review the Compose diff
 before installing the updated file:
 
 ```bash
@@ -80,23 +82,18 @@ The Mac's existing PlexLibrary share may also expose Movies; the Tdarr
 production library must point only at TV_Shows and must not be enabled
 until the pilot is validated.
 
-## Mac: SSH tunnel
+## Mac: direct node API connection
 
-In a dedicated terminal, keep this running while the node is connected:
-
-```bash
-ssh -NT -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -L 127.0.0.1:8266:127.0.0.1:8266 charles@192.168.51.15
-```
-
-In another terminal:
+From an authorized home-network client, verify the MediaManager node API:
 
 ```bash
-curl -fsS http://127.0.0.1:8266/api/v2/status
+curl -fsS --connect-timeout 5 http://192.168.51.15:8266/api/v2/status
 ```
 
-If the status endpoint requires authentication, an HTTP 401 still establishes
-that the tunnel can reach the API. Resolve connection failures before starting
-the node. Keep SSH access limited to trusted clients.
+If the endpoint requires authentication, HTTP 401 also confirms that the
+server is reachable. Resolve connection failures before starting the node.
+No SSH tunnel is required. Keep the node API inaccessible from untrusted
+networks and the Internet.
 
 ## Mac: install the matching native node
 
@@ -124,7 +121,7 @@ existing settings; merge these fields, using the actual API key locally:
 ```json
 {
   "nodeName": "DBI-CJMBP",
-  "serverURL": "http://127.0.0.1:8266",
+  "serverURL": "http://192.168.51.15:8266",
   "nodeType": "mapped",
   "startPaused": true,
   "apiKey": "YOUR_PRIVATE_NODE_KEY",
@@ -152,6 +149,6 @@ unchanged. Compare output quality, size, duration and playback before
 considering production processing. Do not convert reference-quality films,
 already-HEVC streams or HDR/Dolby Vision in the initial video workflow.
 
-Pause and finish active jobs before disconnecting the tunnel or unmounting
+Pause and finish active jobs before stopping the node or unmounting
 the SMB shares. Use wired Ethernet and keep the Mac awake during work.
 The VM internal node remains available when the Mac is disconnected.

@@ -41,7 +41,8 @@ exec tdarr for file access, directory creation and capacity checks. The
 Tdarr Web UI must use the container paths. The optional native Mac node is
 a separate machine and mounts the same exports itself, using path translators.
 Only /opt/docker/media/tdarr/{server,configs,logs} are local bind mounts.
-A host df check is for application/image disk capacity, not NFS space.
+The VM root filesystem holds Docker images and application state only; NFS
+capacity must be checked inside the running container.
 
 ## Prepare TrueNAS storage
 
@@ -59,15 +60,21 @@ than fall back to local disk.
 
 ## Install on an existing media VM
 
-Run from the root of an up-to-date checkout of this repository on the media VM.
-Check that the VM's live Compose file matches the repository (apart from the
-intended Tdarr addition). Preserve any local changes; do not blindly overwrite
-them. Check disk capacity before processing files.
+These steps are for a fresh Tdarr installation on an existing MediaManager
+Docker host. Tdarr does not need to be installed or running yet. Pull the
+latest repository and compare the current, deployed media stack Compose with
+its updated repository version. The diff should show the Tdarr addition and
+its NFS workspace; preserve any unrelated local changes.
 
 ```bash
+cd /opt/homelab
+sudo git pull --ff-only https://github.com/intellectualrockstar/homelab.git main
 sudo diff -u /opt/docker/media/compose.yaml compose/media/compose.yaml
-df -h /opt/docker/media
 ```
+
+Do not use a host filesystem capacity check to size the NFS workspace. The
+actual NFS capacity is checked inside the Tdarr container after it starts,
+as shown below.
 
 The largest currently identified movie is about 128 GiB. A full remux requires
 temporary storage for the entire output, not just the audio. Allow room for the

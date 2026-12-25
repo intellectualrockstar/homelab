@@ -23,10 +23,11 @@ the media stack before applying the forwarding destination.
 
 Use the existing valid TLS certificate covering the hostname (or request one
 using the existing DNS/certificate workflow), enable Force SSL, and keep DNS
-and access private to the management network. Do not expose the node API
-port 8266 to the LAN or forward it through NPM. It is published only on the
-MediaManager loopback interface for authenticated SSH tunnels. Do not set up a public unauthenticated
-proxy host. No additional Nginx service/container is required.
+and access private to the management network. The node API is published on
+TCP 8266 for direct connections from authorized LAN/VLAN clients. Restrict
+access using the network firewall, require node authentication, and do not
+forward this port through NPM or expose it to the Internet. Do not set up a
+public unauthenticated proxy host. No additional Nginx service/container is required.
 
 ## Technitium / internal DNS
 

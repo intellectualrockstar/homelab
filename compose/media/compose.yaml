@@ -102,6 +102,8 @@ services:
     image: ghcr.io/haveagitgat/tdarr:latest
     ports:
       - "8265:8265"
+      # Remote native nodes use an SSH tunnel; do not expose the node API to the LAN.
+      - "127.0.0.1:8266:8266"
     environment:
       PUID: "1001"
       PGID: "1001"

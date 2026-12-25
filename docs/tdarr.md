@@ -12,7 +12,7 @@ been verified on copies.
 | Runtime Compose | /opt/docker/media/compose.yaml |
 | Image | ghcr.io/haveagitgat/tdarr:latest |
 | Web UI | TCP 8265 |
-| Node API | TCP 8266, internal only (not published) |
+| Node API | TCP 8266, host loopback only (SSH tunnel for remote nodes) |
 | Processing node | Internal CPU node (MediaNode) |
 | User/group | 1001:1001 |
 | Production library | media-library volume at /mnt/MediaLibrary (read-only) |
@@ -107,6 +107,8 @@ the initial admin account. Until that account exists, a reachable client could
 register as the first administrator. Keep ports off the public Internet.
 The internal node gets its own API key; do not commit credentials or runtime
 state. See [authentication](https://docs.tdarr.io/docs/other/authentication/).
+
+For an optional Apple Silicon processing node, see the [macOS node guide](tdarr-macos-node.md).
 
 ## Audio-only policy
 

@@ -1,9 +1,10 @@
-# Tdarr: Sony Plex audio compatibility
+# Tdarr: TV HEVC processing and Sony Plex audio compatibility
 
 Tdarr is deployed as part of the media stack on the management VM.
-The initial deployment is deliberately read-only with respect to production
-media. Tdarr must not be allowed to modify the library until a test flow has
-been verified on copies.
+Production access is restricted to the TV_Shows subdirectory of the existing
+NFS volume. Movies are not mounted in Tdarr. New or changed flows must be
+tested on copies; leave production library processing off until commissioning
+is complete.
 
 ## Deployment layout
 
@@ -15,7 +16,7 @@ been verified on copies.
 | Node API | TCP 8266, host loopback only (SSH tunnel for remote nodes) |
 | Processing node | Internal CPU node (MediaNode) |
 | User/group | 1001:1001 |
-| Production library (inside Tdarr container) | media-library volume at /mnt/MediaLibrary (read-only) |
+| Production library (inside Tdarr container) | media-library subpath TV_Shows at /mnt/MediaLibrary/TV_Shows (read-write) |
 | NFS workspace (inside Tdarr container) | tdarr-cache volume mounted at /work |
 | Test source (inside Tdarr container) | /work/test |
 | Remux cache (inside Tdarr container) | /work/cache |
@@ -31,7 +32,7 @@ only Tdarr application state remains on the VM root disk.
 
 | TrueNAS NFS export (192.168.10.8) | Docker named volume | Path inside the Tdarr container |
 | --- | --- | --- |
-| /mnt/MediaStorage/PlexLibrary | media-library | /mnt/MediaLibrary (read-only) |
+| /mnt/MediaStorage/PlexLibrary | media-library (TV_Shows subpath) | /mnt/MediaLibrary/TV_Shows (read-write) |
 | /mnt/MediaStorage/Tdarr | tdarr-cache | /work (read-write) |
 
 Docker's local volume driver mounts NFS and exposes it to the container.
@@ -39,7 +40,7 @@ Neither /mnt/MediaLibrary nor /work is a host-level mount on MediaManager;
 never create these paths or mount NFS manually on the VM. Use docker compose
 exec tdarr for file access, directory creation and capacity checks. The
 Tdarr Web UI must use the container paths. The optional native Mac node is
-a separate machine and mounts the same exports itself, using path translators.
+a separate machine and mounts the same datasets over SMB, using path translators.
 Only /opt/docker/media/tdarr/{server,configs,logs} are local bind mounts.
 The VM root filesystem holds Docker images and application state only; NFS
 capacity must be checked inside the running container.
@@ -167,8 +168,11 @@ replacing high-quality existing video or discarding lossless audio.
 
    ```bash
    sudo docker compose exec -u 1001:1001 tdarr sh -c 'df -h /work/test /work/cache'
-   sudo docker compose exec -u 1001:1001 tdarr cp -- "/mnt/MediaLibrary/PATH/TO/MOVIE.mkv" "/work/test/test.mkv"
+   sudo docker compose exec -u 1001:1001 tdarr cp -- "/mnt/MediaLibrary/TV_Shows/PATH/TO/EPISODE.mkv" "/work/test/test.mkv"
    ```
+
+   For a movie test, copy an authorized file to the disposable workspace over SMB;
+   movies are intentionally outside the container's production mount.
 
 3. Create a test Flow based on Input File -> Begin Command -> Ensure Audio
    Stream -> Execute -> Replace Original File. Only use this flow in /work/test.
@@ -200,20 +204,65 @@ Plugin reference:
 Use [official Docker instructions](https://docs.tdarr.io/docs/installation/docker/run-compose/)
 for image and node options.
 
-## Production gate
+## Production TV HEVC (Apple Silicon)
 
-Do not remove the :ro suffix from the shared media volume until all test
-criteria pass, the production flow is reviewed, free capacity is confirmed,
-and a recovery plan (for example, a TrueNAS snapshot with adequate available
-space and retention) is in place. Make the change intentionally in Git,
-redeploy Tdarr only, and start with one CPU worker and a small batch.
-Pause conflicting media automation upgrades for files being processed; remuxing
-rewrites files and may break hardlinks. Avoid concurrently processing or
-replacing the same file. Monitor cache space, network bandwidth and playback.
+Docker Compose uses the existing media-library NFS named volume with
+`volume.subpath: TV_Shows` and `nocopy: true`. Verify the Docker Engine and
+Compose versions support volume subpaths, and check the runtime mounts before
+enabling workers. The Mac sees the same TV directory through the existing
+PlexLibrary SMB share. See the [Mac node guide](tdarr-macos-node.md).
 
+Keep the HEVC Test library separate. Create the production TV Shows library
+with source `/mnt/MediaLibrary/TV_Shows`, cache `/work/cache`, output folder
+disabled, health checks off, and folder watch and automatic scans off initially.
+Keep Process Library off until validation is complete.
+
+The intended flow is Input File (file access checks and pause on failure)
+-> Check Video Codec (h264, output 1) -> Check Video Resolution (1080p,
+output 4 only) -> Check Node Hardware Encoder (hevc_videotoolbox, output 1)
+-> Begin Command -> Set Video Encoder (HEVC, VideoToolbox, hardware
+encoding/decoding enabled, preset and built-in quality disabled, force
+encoding off) -> Custom Arguments (output: `-q:v 65`) -> Execute ->
+Compare File Duration Ratio (99.5–100.5%) -> Compare File Size.
+Only a smaller, duration-validated working file may reach Replace Original
+File. Rejected outputs must go to Set Working File with source originalFile;
+nonmatching input codecs/resolutions must not reach the encoder. Keep
+audio/subtitle streams, container, filename, resolution and frame rate.
+Reject HDR/Dolby Vision or unusual streams until independently validated.
+A smaller file is not proof of equivalent picture quality.
+
+The December 2026 copied Dexter test produced 2.90 GiB from 8.02 GiB
+in approximately 10m 39s using the M4 Max; this is not a guarantee of
+compression or quality on other episodes.
+
+Before processing:
+- Pause workers and conflicting upgrades/imports. Verify the same source and
+  cache are mounted on both systems, and verify read/create/rename/delete as
+  their actual users in a representative series directory. Do not recursively
+  change production permissions or run the node as root.
+- Verify the scoped Docker mount (Movies must not be available), available
+  NAS capacity and a recovery plan. A ZFS snapshot retains replaced blocks
+  and can delay space recovery; use bounded batches, check remaining capacity,
+  and manage snapshot lifetime intentionally.
+- Start with one small series/selected episode and one Mac GPU worker.
+  Validate playback, duration, stream inventory, file readability and exact
+  replacement path. Avoid processing files actively being played or imported.
+- In Sonarr enable Analyse video files and Rescan Series Folder after Refresh
+  (Always); check a manual series refresh after the pilot, including codec,
+  size, episode association and quality/custom-format upgrade policies.
+  Do not assume unchanged filenames or a rescan alone always refresh all
+  media metadata. Verify before expanding.
+- In Plex disable automatic trash emptying during migration; use periodic
+  scans for NAS media, then verify changed episodes and analyze if needed.
+  Keep source paths unchanged; do not recreate the library.
+- Increase workers only after measuring aggregate FPS, cache usage, NAS
+  load and playback. Expand to all eligible 1080p H.264 episodes only after
+  the production pilot succeeds.
+
+## Movie audio production gate
+
+Do not grant Tdarr movie write access until the audio-only tests pass and
+a separate, intentionally scoped production policy and recovery plan exist.
 The 122 TrueHD titles found by Radarr's metadata audit are candidates, not a
 complete stream-level inventory; some already have compatible audio.
-Do not initiate bulk replacement searches during commissioning. If the
-fallback-track strategy is adopted, reconsider the TrueHD release restriction
-so future lossless sources can still be acquired through the user's authorized
-media workflow.
+Do not initiate bulk replacement searches during commissioning.

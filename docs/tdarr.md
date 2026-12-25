@@ -15,10 +15,10 @@ been verified on copies.
 | Node API | TCP 8266, host loopback only (SSH tunnel for remote nodes) |
 | Processing node | Internal CPU node (MediaNode) |
 | User/group | 1001:1001 |
-| Production library | media-library volume at /mnt/MediaLibrary (read-only) |
-| NFS workspace | tdarr-cache volume mounted at /work |
-| Test source | /work/test |
-| Remux cache | /work/cache |
+| Production library (inside Tdarr container) | media-library volume at /mnt/MediaLibrary (read-only) |
+| NFS workspace (inside Tdarr container) | tdarr-cache volume mounted at /work |
+| Test source (inside Tdarr container) | /work/test |
+| Remux cache (inside Tdarr container) | /work/cache |
 | State | /opt/docker/media/tdarr/{server,configs,logs} |
 | Proxy | https://tdarr.intellectualrockstar.com (see [proxy guide](../compose/proxy/tdarr.md)) |
 
@@ -26,6 +26,22 @@ No GPU or downloads volume is required for an audio-only remux.
 The existing media NFS volume is reused without changing its driver options.
 The separate workspace NFS volume holds both test copies and remux outputs;
 only Tdarr application state remains on the VM root disk.
+
+### Storage path ownership
+
+| TrueNAS NFS export (192.168.10.8) | Docker named volume | Path inside the Tdarr container |
+| --- | --- | --- |
+| /mnt/MediaStorage/PlexLibrary | media-library | /mnt/MediaLibrary (read-only) |
+| /mnt/MediaStorage/Tdarr | tdarr-cache | /work (read-write) |
+
+Docker's local volume driver mounts NFS and exposes it to the container.
+Neither /mnt/MediaLibrary nor /work is a host-level mount on MediaManager;
+never create these paths or mount NFS manually on the VM. Use docker compose
+exec tdarr for file access, directory creation and capacity checks. The
+Tdarr Web UI must use the container paths. The optional native Mac node is
+a separate machine and mounts the same exports itself, using path translators.
+Only /opt/docker/media/tdarr/{server,configs,logs} are local bind mounts.
+A host df check is for application/image disk capacity, not NFS space.
 
 ## Prepare TrueNAS storage
 
@@ -95,7 +111,7 @@ sudo docker compose exec -u 1001:1001 tdarr sh -ec 'mkdir -p /work/cache /work/t
 ```
 
 The volume must report the NFS driver options for the dedicated dataset.
-In Tdarr, explicitly set every library cache to /work/cache (never the
+In the Tdarr Web UI, explicitly set every library cache to /work/cache (never the
 container-local /temp or any local folder) before enabling processing.
 
 For new VMs, the media bootstrap creates the Tdarr directories and starts the

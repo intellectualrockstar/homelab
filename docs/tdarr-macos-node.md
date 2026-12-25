@@ -4,14 +4,22 @@ The MacBook Pro M4 Max can be an on-demand native arm64 mapped processing
 node. MediaManager remains the server and scheduler; TrueNAS supplies the
 shared source and workspace. Do not install another Tdarr server on the Mac.
 
-## MediaManager
+## MediaManager: install the Docker server first
+
+For a fresh deployment, complete the [Docker server installation guide](tdarr.md)
+first, including creating the TrueNAS NFS export, starting the Tdarr container,
+initializing /work/cache and /work/test inside it, and creating the admin account.
+Do not mount NFS on MediaManager itself: Compose mounts the named volumes
+and the server sees /mnt/MediaLibrary and /work inside its container.
+The Mac commands below are only for the separate native macOS node.
 
 For secure remote-node commissioning, the node API is published on the Linux
 host's loopback address only. Access it through an SSH local-forwarding
 tunnel, not Nginx Proxy Manager. No public or LAN-wide node API listener is
 needed. The existing web UI route is unchanged.
 
-On MediaManager, pause/finish any active Tdarr work. Review the Compose diff
+If the server is already installed but its Compose lacks the loopback
+node API mapping, pause/finish any active Tdarr work on MediaManager. Review the Compose diff
 before installing the updated file:
 
 ```bash
@@ -38,7 +46,7 @@ Tools -> API Keys for the Mac. Keep the value private.
 
 ## Mac: mount the NFS shares
 
-Use Terminal on the Mac. These are temporary mounts, not local cache
+Use Terminal on the Mac only. These are temporary mounts, not local cache
 directories. The source is deliberately read-only on BOTH machines while
 commissioning.
 

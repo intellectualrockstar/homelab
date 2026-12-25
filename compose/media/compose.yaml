@@ -122,8 +122,15 @@ services:
       - ./tdarr/logs:/app/logs
       # Dedicated TrueNAS NFS workspace; never stage remuxes on the VM root disk.
       - tdarr-cache:/work
-      # Keep production media read-only until the audio-only flow is validated.
-      - media-library:/mnt/MediaLibrary:ro
+      # Production HEVC processing is scoped to TV_Shows only. Movies are not mounted.
+      # Keep workers paused until the 1080p H.264 flow and SMB access are verified.
+      - type: volume
+        source: media-library
+        target: /mnt/MediaLibrary/TV_Shows
+        read_only: false
+        volume:
+          subpath: TV_Shows
+          nocopy: true
     restart: unless-stopped
     logging:
       options:

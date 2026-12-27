@@ -1,0 +1,127 @@
+{
+  "name": "Enterprise TV Library Optimization - TEST",
+  "description": "Restricted to copied media in work/test; no Sonarr calls.",
+  "tags": "",
+  "flowPlugins": [
+    {
+      "name": "Input File",
+      "sourceRepo": "Community",
+      "pluginName": "inputFile",
+      "version": "1.0.0",
+      "id": "node00001",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "inputsDB": {}
+    },
+    {
+      "name": "Enterprise: Plan conversion",
+      "sourceRepo": "Community",
+      "pluginName": "customFunction",
+      "version": "1.0.0",
+      "id": "node00002",
+      "position": {
+        "x": 0,
+        "y": 100
+      },
+      "inputsDB": {
+        "code": "'use strict';\n\n// Edit policy here; regenerate the import templates with node build-flow.js.\nconst TEST_ONLY = true;\nconst MIN_VIDEO_BPS = 7_000_000;\nconst TARGET_RESOLUTION = '1080p';\nconst ENCODERS = {\n  darwin: { codec: 'hevc_videotoolbox', decode: 'videotoolbox', quality: ['-q:v', '65'] },\n  win32: { codec: 'hevc_amf', decode: 'd3d11va', quality: ['-usage', 'transcoding', '-quality', 'quality', '-rc', 'cqp', '-qp_i', '26', '-qp_p', '28'] },\n};\nconst { execFile } = require('node:child_process');\nconst { promisify } = require('node:util');\nconst run = promisify(execFile);\nconst positive = (v) => Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0;\nconst streamsOf = (f) => f?.ffProbeData?.streams || [];\nconst formatOf = (f) => f?.ffProbeData?.format || {};\nconst isVideo = (s) => s.codec_type === 'video' && Number(s.disposition?.attached_pic || 0) !== 1;\nconst isTrueHD = (s) => s.codec_type === 'audio' && s.codec_name === 'truehd';\n\nfunction bitrate(file, video) {\n  const format = formatOf(file);\n  const tracks = file.mediaInfo?.track || [];\n  const general = tracks.find(t => t['@type'] === 'General');\n  const miVideo = tracks.find(t => t['@type'] === 'Video');\n  const total = positive(format.bit_rate) || positive(general?.OverallBitRate)\n    || (positive(format.size) && positive(format.duration) ? 8 * Number(format.size) / Number(format.duration) : 0);\n  const candidates = [\n    ['ffprobe stream', video.bit_rate], ['Matroska BPS', video.tags?.BPS],\n    ['Matroska BPS-eng', video.tags?.['BPS-eng']], ['MediaInfo video', miVideo?.BitRate],\n  ];\n  for (const [source, value] of candidates) {\n    const bps = positive(value);\n    if (bps && (!total || bps <= total * 1.02)) return { bps, source };\n  }\n  return { bps: total, source: total ? 'overall fallback (includes audio)' : 'unknown' };\n}\n\nasync function probe(args, encoder) {\n  // Small real encoder check, not merely an encoder appearing in the compiled list.\n  await run(args.ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi',\n    '-i', 'color=c=black:s=512x512:r=30', '-frames:v', '2', '-c:v', encoder.codec,\n    ...encoder.quality, '-an', '-f', 'null', '-'], { timeout: 20000, windowsHide: true });\n}\n\nasync function buildPlan(args, checkEncoder = probe) {\n  const file = args.inputFileObj;\n  const original = args.originalLibraryFile || file;\n  const log = (message) => args.jobLog('[Enterprise TV] ' + message);\n  const result = (outputNumber) => ({ outputFileObj: file, outputNumber, variables: args.variables });\n  if (TEST_ONLY && !/^(?:\\/work\\/test\\/|\\/Volumes\\/TdarrWork\\/test\\/|W:\\/test\\/)/i.test(String(original._id).replace(/\\\\/g, '/'))) {\n    throw new Error('TEST flow is restricted to copies under Tdarr work/test');\n  }\n  const streams = streamsOf(file);\n  if (!streams.length) throw new Error('No ffprobe streams available');\n  const videos = streams.filter(isVideo);\n  const video = videos[0];\n  const audio = streams.filter(isTrueHD);\n  const rate = video ? bitrate(file, video) : { bps: 0, source: 'no video' };\n  const convertVideo = videos.length === 1 && video.codec_name === 'h264'\n    && file.video_resolution === TARGET_RESOLUTION && rate.bps > MIN_VIDEO_BPS;\n  log('video=' + (video?.codec_name || 'none') + ' resolution=' + file.video_resolution\n    + ' bitrate=' + rate.bps + ' (' + rate.source + ') videoEncode=' + convertVideo\n    + ' TrueHD tracks=' + audio.length);\n  if (!convertVideo && !audio.length) {\n    log('No conversion required; original untouched');\n    return result(2);\n  }\n  if (!TEST_ONLY && !String(args.userVariables?.global?.sonarrApiKey || '').trim()) {\n    throw new Error('Set global variable sonarrApiKey before running production flow');\n  }\n  let encoder;\n  if (convertVideo) {\n    encoder = ENCODERS[args.platform || process.platform];\n    if (!encoder || String(args.workerType).toLowerCase() !== 'transcodegpu') {\n      throw new Error('Hardware HEVC GPU worker required; no CPU video fallback');\n    }\n    try { await checkEncoder(args, encoder); }\n    catch { throw new Error('Hardware encoder test failed: ' + encoder.codec); }\n  }\n  const container = String(file._id).split('.').pop().toLowerCase();\n  if (!/^[a-z0-9]+$/.test(container)) throw new Error('Cannot determine original container');\n  const expected = [];\n  const commandStreams = streams.map(s => {\n    const transcodeAudio = isTrueHD(s);\n    const transcodeVideo = convertVideo && s.index === video.index;\n    const channels = Math.min(positive(s.channels) || 6, 6);\n    const outputArgs = transcodeVideo ? ['-c:{outputIndex}', encoder.codec]\n      : transcodeAudio ? ['-c:{outputIndex}', 'eac3', '-b:{outputIndex}', '640k',\n        '-ac:{outputIndex}', String(channels), '-ar:{outputIndex}', '48000'] : [];\n    expected.push({ type: s.codec_type, codec: transcodeVideo ? 'hevc' : transcodeAudio ? 'eac3' : s.codec_name,\n      language: s.tags?.language || '', channels: transcodeAudio ? channels : 0,\n      sampleRate: transcodeAudio ? 48000 : 0 });\n    return { ...s, codec_type: Number(s.disposition?.attached_pic || 0) === 1 ? 'attachment' : s.codec_type,\n      removed: false, mapArgs: ['-map', '0:' + s.index], inputArgs: [], outputArgs };\n  });\n  // Native Tdarr Execute owns progress reporting, cancellation and cache files.\n  args.variables.ffmpegCommand = {\n    init: true, inputFiles: [], streams: commandStreams, container,\n    hardwareDecoding: false, shouldProcess: true,\n    overallInputArguments: encoder ? ['-hwaccel', encoder.decode] : [],\n    overallOuputArguments: encoder ? encoder.quality.slice() : [],\n  };\n  args.variables.user ||= {};\n  args.variables.user.enterprisePlan = JSON.stringify({ convertVideo, trueHD: audio.length, expected });\n  return result(1);\n}\nmodule.exports = buildPlan;\nmodule.exports.bitrate = bitrate;\n"
+      }
+    },
+    {
+      "name": "FFmpeg Command: Execute",
+      "sourceRepo": "Community",
+      "pluginName": "ffmpegCommandExecute",
+      "version": "1.0.0",
+      "id": "node00003",
+      "position": {
+        "x": 0,
+        "y": 200
+      },
+      "inputsDB": {}
+    },
+    {
+      "name": "Enterprise: Validate output",
+      "sourceRepo": "Community",
+      "pluginName": "customFunction",
+      "version": "1.0.0",
+      "id": "node00004",
+      "position": {
+        "x": 0,
+        "y": 300
+      },
+      "inputsDB": {
+        "code": "'use strict';\nconst fs = require('node:fs');\nconst positive = (v) => Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0;\nconst format = f => f?.ffProbeData?.format || {};\nconst duration = f => positive(format(f).duration) || positive(f?.duration);\nfunction bytes(f) {\n  try { return fs.statSync(f._id).size; } catch {}\n  return positive(format(f).size);\n}\nfunction validate(args) {\n  const plan = JSON.parse(args.variables.user?.enterprisePlan || 'null');\n  const orig = args.originalLibraryFile;\n  const out = args.inputFileObj;\n  const log = (s) => args.jobLog('[Enterprise TV] ' + s);\n  if (!plan || !orig || !out || orig._id === out._id) throw new Error('Missing plan or independent cache output');\n  const fail = msg => { throw new Error('Validation failed; original retained: ' + msg); };\n  const oldDuration = duration(orig), newDuration = duration(out);\n  const ratio = newDuration / oldDuration;\n  if (!oldDuration || !newDuration || ratio < 0.995 || ratio > 1.005) fail('duration ratio ' + ratio);\n  const actual = out.ffProbeData?.streams || [];\n  if (actual.length !== plan.expected.length) fail('stream count changed');\n  for (let i = 0; i < actual.length; i++) {\n    const s = actual[i], e = plan.expected[i];\n    if (s.codec_type !== e.type || s.codec_name !== e.codec) fail('stream ' + i + ' expected ' + e.type + '/' + e.codec);\n    if (e.language && String(s.tags?.language || '').toLowerCase() !== e.language.toLowerCase()) fail('stream ' + i + ' language changed');\n    if (e.channels && Number(s.channels) !== e.channels) fail('stream ' + i + ' channel count');\n    if (e.sampleRate && Number(s.sample_rate) !== e.sampleRate) fail('stream ' + i + ' sample rate');\n  }\n  if (actual.some(s => s.codec_type === 'audio' && s.codec_name === 'truehd')) fail('TrueHD remains');\n  const oldBytes = bytes(orig), newBytes = bytes(out);\n  if (!oldBytes || !newBytes) fail('unable to determine file sizes');\n  log('Duration ratio=' + ratio.toFixed(5) + ', size ratio=' + (newBytes / oldBytes).toFixed(4));\n  if (!plan.trueHD && newBytes >= oldBytes) {\n    log('Video-only output not smaller; retain original');\n    return { outputFileObj: orig, outputNumber: 2, variables: args.variables };\n  }\n  log('Validated output; ' + (plan.trueHD ? 'TrueHD conversion bypasses size comparison' : 'size savings confirmed'));\n  return { outputFileObj: out, outputNumber: 1, variables: args.variables };\n}\nmodule.exports = async args => validate(args);\n"
+      }
+    },
+    {
+      "name": "Replace Original File",
+      "sourceRepo": "Community",
+      "pluginName": "replaceOriginalFile",
+      "version": "1.0.0",
+      "id": "node00005",
+      "position": {
+        "x": 0,
+        "y": 400
+      },
+      "inputsDB": {}
+    },
+    {
+      "name": "Set File Permissions",
+      "sourceRepo": "Community",
+      "pluginName": "setFilePermissions",
+      "version": "1.0.0",
+      "id": "node00006",
+      "position": {
+        "x": 0,
+        "y": 500
+      },
+      "inputsDB": {
+        "fileToUpdate": "workingFile",
+        "permissionSource": "custom",
+        "customPermissions": "660",
+        "ownerGroupSource": "originalFile",
+        "customUser": "",
+        "customGroup": ""
+      }
+    }
+  ],
+  "flowEdges": [
+    {
+      "source": "node00001",
+      "sourceHandle": "1",
+      "target": "node00002",
+      "targetHandle": null,
+      "id": "node00001-1-node00002"
+    },
+    {
+      "source": "node00002",
+      "sourceHandle": "1",
+      "target": "node00003",
+      "targetHandle": null,
+      "id": "node00002-1-node00003"
+    },
+    {
+      "source": "node00003",
+      "sourceHandle": "1",
+      "target": "node00004",
+      "targetHandle": null,
+      "id": "node00003-1-node00004"
+    },
+    {
+      "source": "node00004",
+      "sourceHandle": "1",
+      "target": "node00005",
+      "targetHandle": null,
+      "id": "node00004-1-node00005"
+    },
+    {
+      "source": "node00005",
+      "sourceHandle": "1",
+      "target": "node00006",
+      "targetHandle": null,
+      "id": "node00005-1-node00006"
+    }
+  ]
+}

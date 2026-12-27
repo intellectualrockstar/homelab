@@ -18,9 +18,8 @@ Runtime files are root-owned in `/opt/docker/authentik`. The database password a
 - Authentik trusts only the NPM container IPv4 address at installation time. Docker can change this on NPM recreation. If forwarded headers stop working, refresh that address as below. Keep that Docker network restricted to trusted services. The existing network must stay in place; if removing the NPM stack network, disconnect/stop Authentik first.
 
 ```bash
-cd /opt/docker/authentik
-sudo docker compose -p authentik ps
-sudo docker compose -p authentik logs --tail 80 server worker
+sudo docker compose --project-directory /opt/docker/authentik -p authentik ps
+sudo docker compose --project-directory /opt/docker/authentik -p authentik logs --tail 80 server worker
 ```
 
 To refresh NPM's trusted address after its recreation:
@@ -36,7 +35,7 @@ docker compose -p authentik up -d --no-deps server
 BASH
 ```
 
-After any NPM recreation, check the address and HTTPS login. If an existing install failed during startup, inspect logs and use the existing files with `sudo docker compose -p authentik up -d` rather than regenerating the credentials.
+After any NPM recreation, check the address and HTTPS login. If an existing install failed during startup, inspect logs and use the existing files with `sudo docker compose --project-directory /opt/docker/authentik -p authentik up -d` rather than regenerating the credentials.
 
 ## Upgrades
 

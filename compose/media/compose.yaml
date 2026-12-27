@@ -12,7 +12,18 @@ services:
     volumes:
       - ./sonarr:/config
       - downloads:/mnt/Downloads
-      - media-library:/mnt/MediaLibrary
+      - type: volume
+        source: media-library
+        target: /mnt/MediaLibrary/TV_Shows
+        volume:
+          subpath: TV_Shows
+          nocopy: true
+      - type: volume
+        source: media-library
+        target: /mnt/MediaLibrary/Workout
+        volume:
+          subpath: Workout
+          nocopy: true
     restart: unless-stopped
 
   radarr:
@@ -28,7 +39,12 @@ services:
     volumes:
       - ./radarr:/config
       - downloads:/mnt/Downloads
-      - media-library:/mnt/MediaLibrary
+      - type: volume
+        source: media-library
+        target: /mnt/MediaLibrary/Movies
+        volume:
+          subpath: Movies
+          nocopy: true
     restart: unless-stopped
 
   # Separate reference-quality library; do not mount the standard movie library.

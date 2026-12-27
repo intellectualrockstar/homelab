@@ -55,12 +55,21 @@ both exports with mapall user/group `media` (1001:1001); do not create a
 password for this service account. On this deployment the wired dock is
 en13, 192.168.52.62, and TrueNAS is 192.168.52.8.
 
-The manager script mounts the following exports with reserved source ports:
+The manager script explicitly requests hard NFSv4 mounts with reserved source
+ports and verifies the negotiated settings before starting the node:
 
-| NFS export | Mac mount point |
-| --- | --- |
-| `192.168.52.8:/mnt/MediaStorage/PlexLibrary` | `/Volumes/TdarrMedia` |
-| `192.168.52.8:/mnt/MediaStorage/Tdarr` | `/Volumes/TdarrWork` |
+| NFS export | Mac mount point | Mount options |
+| --- | --- | --- |
+| `192.168.52.8:/mnt/MediaStorage/PlexLibrary` | `/Volumes/TdarrMedia` | `vers=4,resvport,hard,noac,nonegnamecache` |
+| `192.168.52.8:/mnt/MediaStorage/Tdarr` | `/Volumes/TdarrWork` | `vers=4,resvport,hard` |
+
+Disabling attribute and negative-name caching on the media mount is a
+diagnostic mitigation for intermittent temporary-file visibility failures
+during replacement. It is not yet a confirmed root-cause fix and may increase
+metadata traffic. The workspace retains default caching; transfer buffer
+sizes are unchanged. If a previously mounted share has incompatible options,
+gracefully stop the node and restart to mount it correctly. Do not remount
+while jobs are active. Inspect the negotiated settings with `nfsstat -m`.
 
 Set home dock Ethernet above Wi-Fi in macOS network service order and verify
 that TrueNAS traffic takes the dock. Do not mount over a directory containing
@@ -189,9 +198,19 @@ tdarr-status
 ```
 
 Check registration and enable the desired worker limits/resume in the UI.
-Startup checks the dock and NFS routes, validates path translators, and
-launches the node with nohup/caffeinate and an actual node PID file. It leaves
-worker activation manual. When finished, run `tdarr-stop` from any terminal.
+Startup checks the dock and NFS routes, validates path translators and mount
+options, and performs a create/write/read/rename/delete probe in each share
+as the normal node user. A failed check aborts startup before any node is
+launched. A failed startup may leave the verified mounts in place for diagnosis;
+`tdarr-stop` can release them after checking for local node processes.
+The node then launches with nohup/caffeinate and an actual node PID file.
+Worker activation remains manual.
+
+Both start and stop authenticate with sudo upfront and refresh authorization
+during the operation, including the graceful drain. Tdarr itself never runs
+as root. If authorization expires, unmount fails without a late password
+prompt; rerun stop to release the mounts. Status and logs do not need sudo.
+When finished, run `tdarr-stop` from any terminal.
 It sets all four limits to zero, waits for two consecutive idle checks,
 terminates the validated local parent, waits for the parent and Rust
 backend to exit, and normally unmounts the two managed NFS shares. It does

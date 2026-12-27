@@ -85,6 +85,11 @@ test('generated flow is linear and test path is restricted',async()=>{
   const prod=require('./flow.json'), trial=require('./flow-test.json');
   assert.equal(prod.flowPlugins.length,9); assert.equal(trial.flowPlugins.length,6);
   assert.equal(trial.flowEdges.length,5);
+  for (const flow of [prod,trial]) {
+    const permissions=flow.flowPlugins.find(p=>p.pluginName==='setFilePermissions').inputsDB;
+    assert.equal(permissions.ownerGroupSource,'unchanged');
+    assert.equal(permissions.customPermissions,'660');
+  }
   const Module=require('node:module');
   const m=new Module('test-plan'); m._compile(trial.flowPlugins[1].inputsDB.code,'test-plan.js');
   await assert.rejects(m.exports(args(file([video()])),fakeProbe),/restricted/);

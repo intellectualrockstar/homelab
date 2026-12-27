@@ -81,7 +81,7 @@
         "fileToUpdate": "workingFile",
         "permissionSource": "custom",
         "customPermissions": "660",
-        "ownerGroupSource": "originalFile",
+        "ownerGroupSource": "unchanged",
         "customUser": "",
         "customGroup": ""
       }

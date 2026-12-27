@@ -13,7 +13,7 @@ Runtime files are root-owned in `/opt/docker/authentik`. The database password a
 - DNS: `auth.intellectualrockstar.com` -> the NPM VM LAN address.
 - NPM Proxy Host: `auth.intellectualrockstar.com`, scheme HTTP, forward hostname `authentik`, port `9000`, WebSockets enabled.
 - Configure a trusted certificate, force HTTPS, and restrict access to authorized networks. Do not expose this service publicly merely to obtain a certificate; DNS-01 can work with internal DNS.
-- Visit `https://auth.intellectualrockstar.com/if/flow/initial-setup/` (trailing slash required), set the initial administrator password and store it securely. Do not enter credentials over plain HTTP.
+- Visit `https://auth.intellectualrockstar.com/` to begin the initial setup (2026.11 redirects to `/setup`). Set the base URL to `https://auth.intellectualrockstar.com`, establish the administrator credentials and store them securely. Do not enter credentials over plain HTTP.
 - Only Authentik's server joins the existing NPM network. No Authentik ports are published on the host and the Docker socket is not mounted. Use native OIDC, then the embedded outpost or manually managed outposts if needed.
 - Authentik trusts only the NPM container IPv4 address at installation time. Docker can change this on NPM recreation. If forwarded headers stop working, refresh that address as below. Keep that Docker network restricted to trusted services. The existing network must stay in place; if removing the NPM stack network, disconnect/stop Authentik first.
 
@@ -36,6 +36,28 @@ BASH
 ```
 
 After any NPM recreation, check the address and HTTPS login. If an existing install failed during startup, inspect logs and use the existing files with `sudo docker compose --project-directory /opt/docker/authentik -p authentik up -d` rather than regenerating the credentials.
+
+## Operation Federation ID: Radarr-PPS commissioning
+
+Confirmed on Authentik 2026.11.1 and Radarr 7.1.2.11103, December 27, 2026.
+
+- Use the trusted HTTPS FQDN for both browser login and OIDC discovery. The internal Route 53 DNS-01 wildcard certificate setup uses a separate least-privilege IAM identity; public DNS is not used to resolve the internal applications.
+- Create a confidential OAuth2/OIDC provider with strict authorization callback `https://radarr-pps.intellectualrockstar.com/signin-oidc` and strict post-logout callback `https://radarr-pps.intellectualrockstar.com/signout-callback-oidc`.
+- Use the provider-specific issuer `https://auth.intellectualrockstar.com/application/o/radarr-pps/`, scopes `openid profile email`, and subject mode based on the user's email. Radarr authorizes one configured OIDC user. Keep API keys for service-to-service requests.
+- On the WebAuthn registration stage, require user verification and a resident key. Set the default identification stage's WebAuthn validation stage to the existing default MFA validation stage (allow WebAuthn). Keep the password/recovery path and test from a separate browser session before relying on passkeys.
+- Set Radarr's Trusted Networks to include only the reverse proxy's known address (`192.168.52.30` here); keep authentication required enabled. Restart Radarr after updating trusted networks. Otherwise the callback may be generated with HTTP and be rejected by the strict HTTPS redirect.
+
+NPM proxy host Advanced configuration (per federated application, when logs show oversized upstream response headers):
+
+```nginx
+proxy_buffer_size 32k;
+proxy_buffers 8 32k;
+proxy_busy_buffers_size 64k;
+```
+
+A 502 on `/signin-oidc` despite successful token and userinfo responses is a strong clue. In this deployment, NPM logged `upstream sent too big header while reading response header from upstream`; a retry of the failed callback then yielded `invalid_grant` because the authorization code had already been redeemed. After increasing the buffers, begin a fresh login from the application's HTTPS homepage. Do not weaken redirect URI validation or replay the callback. Avoid sharing raw auth logs: query parameters can include credentials.
+
+[Radarr integration guide](https://integrations.goauthentik.io/media/radarr/)
 
 ## Upgrades
 

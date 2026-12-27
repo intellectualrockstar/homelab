@@ -46,41 +46,38 @@ trusted-network address http://192.168.51.15:8265 if proxy setup is pending).
 Record the running Tdarr version and create a separate API key at
 Tools -> API Keys for the Mac. Keep the value private.
 
-## Mac: mount the SMB shares
+## Mac: mount the NFS shares
 
-The TrueNAS storage NFS VLAN (192.168.10.0/24) is isolated from the Mac.
-Use the existing authenticated SMB shares from the client network instead.
-Mount PlexLibrary and tdarr via Finder -> Go -> Connect to Server using
-the actual TrueNAS LAN hostname/address and the authorized SMB user.
-Verify the actual mount points; the deployed Mac uses
-`/Volumes/PlexLibrary` and `/Volumes/tdarr`.
+The Mac now uses direct NFS over the trusted client network, not SMB or an
+SSH tunnel. On TrueNAS, restrict the PlexLibrary and Tdarr exports to the
+existing storage network and the authorized Mac/worker addresses. Configure
+both exports with mapall user/group `media` (1001:1001); do not create a
+password for this service account. On this deployment the wired dock is
+en13, 192.168.52.62, and TrueNAS is 192.168.52.8.
+
+The manager script mounts the following exports with reserved source ports:
+
+| NFS export | Mac mount point |
+| --- | --- |
+| `192.168.52.8:/mnt/MediaStorage/PlexLibrary` | `/Volumes/TdarrMedia` |
+| `192.168.52.8:/mnt/MediaStorage/Tdarr` | `/Volumes/TdarrWork` |
+
+Set home dock Ethernet above Wi-Fi in macOS network service order and verify
+that TrueNAS traffic takes the dock. Do not mount over a directory containing
+local files or an unrelated filesystem.
 
 ```bash
-mount | grep -i smbfs
-df -h /Volumes/PlexLibrary /Volumes/tdarr
-ls -ld /Volumes/PlexLibrary/TV_Shows /Volumes/tdarr/{cache,test}
+ipconfig getifaddr en13
+route -n get 192.168.52.8
+nc -G 3 -vz 192.168.52.8 2049
+mount -t nfs
+mount -t smbfs
 ```
 
-Never create local substitute directories if a share is unavailable.
-Run access tests as the normal Mac user, not sudo:
-
-```bash
-for dir in /Volumes/tdarr/cache /Volumes/tdarr/test; do
-    probe=$(mktemp "$dir/.mac-node-test.XXXXXX") || break
-    mv -- "$probe" "$probe.renamed" || break
-    rm -- "$probe.renamed" || break
-    echo "Writable: $dir"
-done
-```
-
-Before production work, verify the same read/create/rename/delete access
-in representative TV series directories. The SMB account belongs to the
-media group; verify TrueNAS ACLs where needed. Files copied from restrictive
-sources may need group access on the disposable test copies. Do not apply
-recursive chmod/chown to the production library or disable Gatekeeper.
-The Mac's existing PlexLibrary share may also expose Movies; the Tdarr
-production library must point only at TV_Shows and must not be enabled
-until the pilot is validated.
+Before production work, verify normal-user create/rename/delete access in
+the workspace and representative test media directories. Verify owner/group
+1001:1001 and mode 0660 for completed files from the server. Do not recursively
+chmod or chown the production library. Only TV_Shows is enabled for this node.
 
 ## Mac: direct node API connection
 
@@ -126,8 +123,8 @@ existing settings; merge these fields, using the actual API key locally:
   "startPaused": true,
   "apiKey": "YOUR_PRIVATE_NODE_KEY",
   "pathTranslators": [
-    {"server": "/mnt/MediaLibrary/TV_Shows", "node": "/Volumes/PlexLibrary/TV_Shows"},
-    {"server": "/work", "node": "/Volumes/tdarr"}
+    {"server": "/mnt/MediaLibrary/TV_Shows", "node": "/Volumes/TdarrMedia/TV_Shows"},
+    {"server": "/work", "node": "/Volumes/TdarrWork"}
   ]
 }
 ```
@@ -149,6 +146,68 @@ unchanged. Compare output quality, size, duration and playback before
 considering production processing. Do not convert reference-quality films,
 already-HEVC streams or HDR/Dolby Vision in the initial video workflow.
 
-Pause and finish active jobs before stopping the node or unmounting
-the SMB shares. Use wired Ethernet and keep the Mac awake during work.
+Finish active jobs before stopping the node or unmounting
+the NFS shares. Use wired Ethernet and keep the Mac awake during work.
 The VM internal node remains available when the Mac is disconnected.
+
+## Mac: version-controlled on-demand node manager
+
+Clone once, then pull to update. The script reads the locally installed
+Node config for node name and server URL, and the local Tdarr CLI config
+for credentials. Keep configs, keys, logs, PID and worker-limit state under
+`~/tdarr`, outside this repository.
+
+```bash
+git clone https://github.com/intellectualrockstar/homelab.git ~/homelab
+# Subsequent updates:
+git -C ~/homelab pull --ff-only
+```
+
+If the CLI is not yet authenticated, use the native CLI configuration
+commands locally (do not paste the API key in shell history):
+
+```bash
+~/tdarr/Tdarr_Node/tools/tdarr-cli config init
+~/tdarr/Tdarr_Node/tools/tdarr-cli config set server=http://192.168.51.15:8266
+plutil -extract apiKey raw -o - ~/tdarr/configs/Tdarr_Node_Config.json | ~/tdarr/Tdarr_Node/tools/tdarr-cli config set api-key
+chmod 600 ~/tdarr/configs/Tdarr_CLI_Config.json
+```
+
+Replace any old tdarr-start/tdarr-stop aliases in ~/.zshrc with:
+
+```bash
+alias tdarr-start='$HOME/homelab/scripts/tdarr-macos.sh start'
+alias tdarr-stop='$HOME/homelab/scripts/tdarr-macos.sh stop'
+alias tdarr-status='$HOME/homelab/scripts/tdarr-macos.sh status'
+alias tdarr-logs='$HOME/homelab/scripts/tdarr-macos.sh logs'
+```
+
+```bash
+source ~/.zshrc
+tdarr-start
+tdarr-status
+```
+
+Check registration and enable the desired worker limits/resume in the UI.
+Startup checks the dock and NFS routes, validates path translators, and
+launches the node with nohup/caffeinate and an actual node PID file. It leaves
+worker activation manual. When finished, run `tdarr-stop` from any terminal.
+It sets all four limits to zero, waits for two consecutive idle checks,
+terminates the validated local parent, waits for the parent and Rust
+backend to exit, and normally unmounts the two managed NFS shares. It does
+not force unmount, and never pauses other nodes. `tdarr-stop --force` skips
+the drain wait and may interrupt active jobs, but retains process and mount
+safety checks. Previous nonzero worker limits are recorded for reference
+in ~/tdarr/Previous-Worker-Limits.json; they are not restored automatically.
+
+On first migration, manually drain and stop any existing unmanaged node
+instances. Inspect `ps -ww -axo pid,ppid,user,command | grep '[T]darr_Node'`
+and verify no active job before terminating the exact parent PIDs. Do not
+kill all matching processes indiscriminately. The manager refuses to start
+a second instance or kill an unmanaged process. If an earlier instance has
+already exited, `tdarr-stop` can release the managed mounts. Older probe
+mounts are reported but not unmounted automatically.
+
+Optional environment overrides: TDARR_HOME, TDARR_NAS, TDARR_DOCK_INTERFACE,
+TDARR_DOCK_IP. The mounted dataset paths and path translators must still
+match the documented layout. No launch-at-login service is installed.

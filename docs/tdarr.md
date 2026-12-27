@@ -40,7 +40,7 @@ Neither /mnt/MediaLibrary nor /work is a host-level mount on MediaManager;
 never create these paths or mount NFS manually on the VM. Use docker compose
 exec tdarr for file access, directory creation and capacity checks. The
 Tdarr Web UI must use the container paths. The optional native Mac node is
-a separate machine and mounts the same datasets over SMB, using path translators.
+a separate machine and mounts the same datasets over NFS, using path translators.
 Only /opt/docker/media/tdarr/{server,configs,logs} are local bind mounts.
 The VM root filesystem holds Docker images and application state only; NFS
 capacity must be checked inside the running container.
@@ -210,7 +210,7 @@ Docker Compose uses the existing media-library NFS named volume with
 `volume.subpath: TV_Shows` and `nocopy: true`. Verify the Docker Engine and
 Compose versions support volume subpaths, and check the runtime mounts before
 enabling workers. The Mac sees the same TV directory through the existing
-PlexLibrary SMB share. See the [Mac node guide](tdarr-macos-node.md).
+PlexLibrary NFS export. See the [Mac node guide](tdarr-macos-node.md).
 
 Keep the HEVC Test library separate. Create the production TV Shows library
 with source `/mnt/MediaLibrary/TV_Shows`, cache `/work/cache`, output folder

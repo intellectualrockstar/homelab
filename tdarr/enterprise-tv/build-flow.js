@@ -19,7 +19,7 @@ function build(test) {
     node('FFmpeg Command: Execute', 'ffmpegCommandExecute'),
     node('Enterprise: Validate output', 'customFunction', { code: read('validate.js') }),
     node('Replace Original File', 'replaceOriginalFile'),
-    node('Set File Permissions', 'setFilePermissions', { fileToUpdate: 'workingFile', permissionSource: 'custom', customPermissions: '660', ownerGroupSource: 'originalFile', customUser: '', customGroup: '' }),
+    node('Set File Permissions', 'setFilePermissions', { fileToUpdate: 'workingFile', permissionSource: 'custom', customPermissions: '660', ownerGroupSource: 'unchanged', customUser: '', customGroup: '' }),
   ];
   if (!test) nodes.push(
     node('Sonarr: Refresh', 'notifyRadarrOrSonarr', { ...sonarr, unmonitor_after_refresh: 'false' }, '3.0.0'),

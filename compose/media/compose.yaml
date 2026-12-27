@@ -177,12 +177,12 @@ services:
 
 volumes:
   downloads:
-    name: media-downloads
+    name: media-scratch-downloads
     driver: local
     driver_opts:
       type: nfs
       o: addr=192.168.10.8,nfsvers=4,rw,hard
-      device: ":/mnt/MediaStorage/Downloads"
+      device: ":/mnt/MediaScratch/Downloads"
 
   media-library:
     name: media-library
@@ -193,9 +193,9 @@ volumes:
       device: ":/mnt/MediaStorage/PlexLibrary"
 
   tdarr-cache:
-    name: tdarr-cache
+    name: media-scratch-tdarr-cache
     driver: local
     driver_opts:
       type: nfs
       o: addr=192.168.10.8,nfsvers=4,rw,hard
-      device: ":/mnt/MediaStorage/Tdarr"
+      device: ":/mnt/MediaScratch/Tdarr"

@@ -32,6 +32,16 @@ test('LCARS hardware encode',async()=>{
   assert.equal(a.variables.ffmpegCommand.streams[0].outputArgs[1],'hevc_amf');
   assert.ok(a.variables.ffmpegCommand.overallOuputArguments.includes('26'));
 });
+test('VC-1 is eligible on both nodes, uses software decode and hardware HEVC encode',async()=>{
+  for(const [platform,encoder] of [['darwin','hevc_videotoolbox'],['win32','hevc_amf']]){
+    const a=args(file([video('vc1'),audio('ac3')]),platform);
+    assert.equal((await plan(a,fakeProbe)).outputNumber,1);
+    assert.deepEqual(a.variables.ffmpegCommand.overallInputArguments,[]);
+    assert.deepEqual(a.variables.ffmpegCommand.streams[0].outputArgs,['-c:{outputIndex}',encoder]);
+    assert.deepEqual(a.variables.ffmpegCommand.streams[1].outputArgs,[]);
+  }
+  assert.equal((await plan(args(file([video('vc1',7_000_000)])),fakeProbe)).outputNumber,2);
+});
 test('HEVC and non-1080p audio-only; no GPU requirement',async()=>{
   for(const f of [file([video('hevc'),audio()]),file([video(),audio()],'720p')]){
     const a=args(f,'linux'); a.workerType='transcodecpu';

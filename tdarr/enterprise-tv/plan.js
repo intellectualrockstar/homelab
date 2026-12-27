@@ -4,6 +4,7 @@
 const TEST_ONLY = false;
 const MIN_VIDEO_BPS = 7_000_000;
 const TARGET_RESOLUTION = '1080p';
+const VIDEO_CODECS = new Set(['h264', 'vc1']);
 const ENCODERS = {
   darwin: { codec: 'hevc_videotoolbox', decode: 'videotoolbox', quality: ['-q:v', '65'] },
   win32: { codec: 'hevc_amf', decode: 'd3d11va', quality: ['-usage', 'transcoding', '-quality', 'quality', '-rc', 'cqp', '-qp_i', '26', '-qp_p', '28'] },
@@ -56,7 +57,7 @@ async function buildPlan(args, checkEncoder = probe) {
   const video = videos[0];
   const audio = streams.filter(isTrueHD);
   const rate = video ? bitrate(file, video) : { bps: 0, source: 'no video' };
-  const convertVideo = videos.length === 1 && video.codec_name === 'h264'
+  const convertVideo = videos.length === 1 && VIDEO_CODECS.has(video.codec_name)
     && file.video_resolution === TARGET_RESOLUTION && rate.bps > MIN_VIDEO_BPS;
   log('video=' + (video?.codec_name || 'none') + ' resolution=' + file.video_resolution
     + ' bitrate=' + rate.bps + ' (' + rate.source + ') videoEncode=' + convertVideo
@@ -77,6 +78,7 @@ async function buildPlan(args, checkEncoder = probe) {
     try { await checkEncoder(args, encoder); }
     catch { throw new Error('Hardware encoder test failed: ' + encoder.codec); }
   }
+  if (convertVideo && video.codec_name === 'vc1') log('VC-1: software decode, hardware HEVC encode');
   const container = String(file._id).split('.').pop().toLowerCase();
   if (!/^[a-z0-9]+$/.test(container)) throw new Error('Cannot determine original container');
   const expected = [];
@@ -97,7 +99,7 @@ async function buildPlan(args, checkEncoder = probe) {
   args.variables.ffmpegCommand = {
     init: true, inputFiles: [], streams: commandStreams, container,
     hardwareDecoding: false, shouldProcess: true,
-    overallInputArguments: encoder ? ['-hwaccel', encoder.decode] : [],
+    overallInputArguments: encoder && video.codec_name !== 'vc1' ? ['-hwaccel', encoder.decode] : [],
     overallOuputArguments: encoder ? encoder.quality.slice() : [],
   };
   args.variables.user ||= {};

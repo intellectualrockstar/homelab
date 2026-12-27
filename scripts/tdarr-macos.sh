@@ -17,11 +17,37 @@ MEDIA=/Volumes/TdarrMedia
 WORK=/Volumes/TdarrWork
 MEDIA_SOURCE="$NAS:/mnt/MediaStorage/PlexLibrary"
 WORK_SOURCE="$NAS:/mnt/MediaStorage/Tdarr"
+MEDIA_OPTIONS=vers=4,resvport,hard,noac,nonegnamecache
+WORK_OPTIONS=vers=4,resvport,hard
+SUDO_KEEPALIVE_PID=""
 TYPES=(healthcheckcpu healthcheckgpu transcodecpu transcodegpu)
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 field() { /usr/bin/plutil -extract "$1" raw -o - "$2"; }
 cli() { "$CLI" --server "$SERVER" --no-input --timeout 15 "$@"; }
+
+# Authenticate in the foreground, then refresh only for this operation.
+# Never let a privileged mount/unmount command prompt after a long drain.
+start_sudo() {
+    echo "Authenticating for NFS mount management..."
+    /usr/bin/sudo -v || die "Sudo authentication failed"
+    (
+        while sleep 30; do
+            /usr/bin/sudo -n -v || {
+                echo "WARNING: sudo authorization expired; rerun stop if mounts remain." >&2
+                exit 1
+            }
+        done
+    ) &
+    SUDO_KEEPALIVE_PID=$!
+}
+cleanup() {
+    if [[ -n "$SUDO_KEEPALIVE_PID" ]]; then
+        kill "$SUDO_KEEPALIVE_PID" 2>/dev/null || true
+        wait "$SUDO_KEEPALIVE_PID" 2>/dev/null || true
+    fi
+    rmdir "$LOCK" || true
+}
 
 # Compare the actual executable command, not the substring Tdarr_Node:
 # the Rust backend and caffeinate must not be mistaken for parent nodes.
@@ -48,24 +74,91 @@ is_expected_mount() {
     line="$(mount_state "$2")"
     [[ "$line" == "$1 on $2 (nfs"* ]]
 }
+# macOS nfsstat -m reports negotiated (not merely requested) parameters.
+mount_parameters() {
+    local listing
+    listing="$(command nfsstat -m)" || return 1
+    printf '%s\n' "$listing" | /usr/bin/awk -v target="$1" '
+        /^[^[:space:]]/ { selected=(index($0,target " from ")==1); current=0 }
+        selected && /Current mount parameters:/ { current=1; next }
+        selected && current && /NFS parameters:/ {
+            sub(/^.*NFS parameters:[[:space:]]*/, ""); print; exit
+        }'
+}
+verify_mount_options() {
+    local target="$1" options="$2" params required cache
+    params="$(mount_parameters "$target")" || die "Cannot inspect NFS parameters: $target"
+    case ",$params," in
+        *,vers=4,*|*,vers=4.[0-9]*,*) ;;
+        *) die "NFSv4 required at $target; run tdarr-stop and then tdarr-start" ;;
+    esac
+    for required in hard resvport; do
+        [[ ",$params," == *",$required,"* ]] ||
+            die "Missing NFS option $required at $target; stop and remount"
+    done
+    if [[ "$options" == "$MEDIA_OPTIONS" ]]; then
+        for cache in nonegnamecache acregmin=0 acregmax=0 acdirmin=0 acdirmax=0 acrootdirmin=0 acrootdirmax=0; do
+            [[ ",$params," == *",$cache,"* ]] ||
+                die "Media mount missing $cache; run tdarr-stop and then tdarr-start"
+        done
+    fi
+}
 ensure_mount() {
-    local source="$1" target="$2" line
-    line="$(mount_state "$target")"
+    local source="$1" target="$2" options="$3" line contents
+    line="$(mount_state "$target")" || die "Cannot inspect mount table"
     if [[ -n "$line" ]]; then
         is_expected_mount "$source" "$target" || die "Unexpected filesystem at $target: $line"
     else
-        sudo /bin/mkdir -p "$target"
-        # Never hide local data under a mount.
-        [[ -z "$(/bin/ls -A "$target")" ]] || die "Unmounted directory is not empty: $target"
-        sudo /sbin/mount -t nfs -o resvport "$source" "$target"
+        /usr/bin/sudo -n /bin/mkdir -p "$target" || die "Cannot create mount point: $target"
+        # Inspect the unmounted directory with privileges; an ls failure is
+        # not an empty directory. Never hide local data under a mount.
+        contents="$(/usr/bin/sudo -n /bin/ls -A "$target")" ||
+            die "Cannot inspect unmounted directory: $target"
+        [[ -z "$contents" ]] || die "Unmounted directory is not empty: $target"
+        /usr/bin/sudo -n /sbin/mount -t nfs -o "$options" "$source" "$target" ||
+            die "NFS mount failed: $target"
         is_expected_mount "$source" "$target" || die "NFS mount verification failed: $target"
     fi
+    verify_mount_options "$target" "$options"
 }
 unmount_expected() {
-    local source="$1" target="$2"
-    [[ -n "$(mount_state "$target")" ]] || return 0
+    local source="$1" target="$2" line
+    line="$(mount_state "$target")" || die "Cannot inspect mount table"
+    [[ -n "$line" ]] || return 0
     is_expected_mount "$source" "$target" || die "Unexpected filesystem at $target; not unmounting"
-    sudo /sbin/umount "$target" || die "Mount is busy: $target (left intact)"
+    /usr/bin/sudo -n /sbin/umount "$target" ||
+        die "Could not unmount $target (busy or sudo authorization expired); left intact"
+}
+
+# Use a uniquely named hidden test directory and never touch existing media.
+# Run every file operation as the normal node user, not sudo.
+probe_rw() (
+    local dir="$1" probe
+    probe="$(/usr/bin/mktemp -d "$dir/.tdarr-mount-check.XXXXXX")" || exit 1
+    trap '/bin/rm -f "$probe/probe" "$probe/renamed"; /bin/rmdir "$probe" || true' EXIT
+    printf '%s\n' "tdarr-mount-check" > "$probe/probe" || exit 1
+    [[ "$(/bin/cat "$probe/probe")" == tdarr-mount-check ]] || exit 1
+    /bin/mv "$probe/probe" "$probe/renamed" || exit 1
+    [[ "$(/bin/cat "$probe/renamed")" == tdarr-mount-check ]] || exit 1
+    /bin/rm "$probe/renamed" || exit 1
+    /bin/rmdir "$probe" || exit 1
+    trap - EXIT
+)
+verify_storage() {
+    local i
+    # Give a newly mounted export a short opportunity to become accessible.
+    for ((i=0; i<5; i++)); do
+        if /bin/ls -A "$MEDIA/TV_Shows" >/dev/null 2>&1 &&
+           /bin/ls -A "$WORK/cache" >/dev/null 2>&1 &&
+           [[ -d "$WORK/test" ]]; then
+            probe_rw "$MEDIA/TV_Shows" || die "Media read/write/rename/delete probe failed"
+            probe_rw "$WORK/cache" || die "Workspace read/write/rename/delete probe failed"
+            echo "NFS media and workspace checks passed."
+            return 0
+        fi
+        sleep 1
+    done
+    die "Mounted source/workspace access check failed"
 }
 
 status() { STATE="$(cli --output json node status "$NODE")" || die "Cannot get node status"; }
@@ -95,10 +188,9 @@ start() {
     verify_mapping "/mnt/MediaLibrary/TV_Shows" "$MEDIA/TV_Shows"
     [[ "$(field startPaused "$CONF")" == true ]] || die "Set startPaused=true in node config before starting"
     cli --output json node list >/dev/null || die "Server/CLI authentication failed"
-    ensure_mount "$MEDIA_SOURCE" "$MEDIA"
-    ensure_mount "$WORK_SOURCE" "$WORK"
-    [[ -r "$MEDIA/TV_Shows" && -w "$WORK/cache" && -d "$WORK/test" ]] ||
-        die "Mounted source/workspace access check failed"
+    ensure_mount "$MEDIA_SOURCE" "$MEDIA" "$MEDIA_OPTIONS"
+    ensure_mount "$WORK_SOURCE" "$WORK" "$WORK_OPTIONS"
+    verify_storage
 
     touch "$LOG"
     chmod 600 "$LOG"
@@ -194,9 +286,10 @@ case "${1:-}" in
     *) die "Usage: $0 {start|stop [--force]|status|logs}" ;;
 esac
 mkdir "$LOCK" 2>/dev/null || die "Another manager operation is running (or stale lock: $LOCK)"
-trap 'rmdir "$LOCK"' EXIT
+trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+start_sudo
 case "$1" in
     start) start ;;
     stop) if [[ "${2:-}" == --force ]]; then stop force; else stop graceful; fi ;;

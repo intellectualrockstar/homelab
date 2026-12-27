@@ -17,7 +17,7 @@ is complete.
 | Processing node | Internal CPU node (MediaNode) |
 | User/group | 1001:1001 |
 | Production library (inside Tdarr container) | media-library subpath TV_Shows at /mnt/MediaLibrary/TV_Shows (read-write) |
-| NFS workspace (inside Tdarr container) | tdarr-cache volume mounted at /work |
+| NFS workspace (inside Tdarr container) | media-scratch-tdarr-cache volume mounted at /work |
 | Test source (inside Tdarr container) | /work/test |
 | Remux cache (inside Tdarr container) | /work/cache |
 | State | /opt/docker/media/tdarr/{server,configs,logs} |
@@ -33,7 +33,7 @@ only Tdarr application state remains on the VM root disk.
 | TrueNAS NFS export (192.168.10.8) | Docker named volume | Path inside the Tdarr container |
 | --- | --- | --- |
 | /mnt/MediaStorage/PlexLibrary | media-library (TV_Shows subpath) | /mnt/MediaLibrary/TV_Shows (read-write) |
-| /mnt/MediaStorage/Tdarr | tdarr-cache | /work (read-write) |
+| /mnt/MediaScratch/Tdarr | media-scratch-tdarr-cache | /work (read-write) |
 
 Docker's local volume driver mounts NFS and exposes it to the container.
 Neither /mnt/MediaLibrary nor /work is a host-level mount on MediaManager;
@@ -47,7 +47,7 @@ capacity must be checked inside the running container.
 
 ## Prepare TrueNAS storage
 
-Create a dedicated dataset at /mnt/MediaStorage/Tdarr on 192.168.10.8.
+Create a dedicated dataset at /mnt/MediaScratch/Tdarr on 192.168.10.8.
 Suggested configuration: 500 GiB quota (verify actual available pool capacity),
 LZ4 compression and 1 MiB record size. Use the existing media-share NFSv4
 permissions and network restrictions, ensuring UID/GID 1001:1001 can create,
@@ -114,7 +114,7 @@ identity. Stop if the mount/options are not as expected, capacity is too low,
 or write tests fail:
 
 ```bash
-sudo docker volume inspect tdarr-cache
+sudo docker volume inspect media-scratch-tdarr-cache
 sudo docker compose exec -u 1001:1001 tdarr sh -ec 'mkdir -p /work/cache /work/test; df -h /work /work/cache /work/test; for dir in /work/cache /work/test; do p=$(mktemp "$dir/.tdarr-write-test.XXXXXX"); rm -- "$p"; done'
 ```
 

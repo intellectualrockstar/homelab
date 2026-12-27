@@ -16,7 +16,7 @@ DOCK_IP="${TDARR_DOCK_IP:-192.168.52.62}"
 MEDIA=/Volumes/TdarrMedia
 WORK=/Volumes/TdarrWork
 MEDIA_SOURCE="$NAS:/mnt/MediaStorage/PlexLibrary"
-WORK_SOURCE="$NAS:/mnt/MediaStorage/Tdarr"
+WORK_SOURCE="$NAS:/mnt/MediaScratch/Tdarr"
 MEDIA_OPTIONS=vers=4,resvport,hard,noac,nonegnamecache
 WORK_OPTIONS=vers=4,resvport,hard
 SUDO_KEEPALIVE_PID=""

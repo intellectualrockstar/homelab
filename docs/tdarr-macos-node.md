@@ -61,7 +61,7 @@ ports and verifies the negotiated settings before starting the node:
 | NFS export | Mac mount point | Mount options |
 | --- | --- | --- |
 | `192.168.52.8:/mnt/MediaStorage/PlexLibrary` | `/Volumes/TdarrMedia` | `vers=4,resvport,hard,noac,nonegnamecache` |
-| `192.168.52.8:/mnt/MediaStorage/Tdarr` | `/Volumes/TdarrWork` | `vers=4,resvport,hard` |
+| `192.168.52.8:/mnt/MediaScratch/Tdarr` | `/Volumes/TdarrWork` | `vers=4,resvport,hard` |
 
 Disabling attribute and negative-name caching on the media mount is a
 diagnostic mitigation for intermittent temporary-file visibility failures

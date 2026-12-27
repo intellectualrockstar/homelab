@@ -54,8 +54,9 @@ episode with Sonarr before enabling more workers.
   Reject video-only output if not smaller. TrueHD conversion bypasses the
   size check, but not validation. Validation failures stop before replacement.
 * Native Tdarr Execute, Replace Original File and Set File Permissions handle
-  cache, progress, cancellation and replacement; use 660 on Unix with original
-  owner/group, Windows enforcement depends on its NFS client/ACL.
+  cache, progress, cancellation and replacement; use 660 on Unix and leave owner/group unchanged. TrueNAS NFS
+  mapall assigns new files to media (1001:1001); restoring legacy SMB UID
+  3000 causes EPERM on macOS. Windows enforcement depends on its NFS client/ACL.
 * Production preserves existing Sonarr refresh, naming policy, then refresh
   with unmonitor enabled. The test template omits all Sonarr calls.
 

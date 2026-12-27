@@ -31,6 +31,28 @@ services:
       - media-library:/mnt/MediaLibrary
     restart: unless-stopped
 
+  # Separate reference-quality library; do not mount the standard movie library.
+  radarr-pps:
+    container_name: radarr-pps
+    hostname: radarr-pps
+    image: lscr.io/linuxserver/radarr:latest
+    ports:
+      - "7879:7878"
+    environment:
+      PUID: "1001"
+      PGID: "1001"
+      TZ: America/New_York
+    volumes:
+      - ./radarr-pps:/config
+      - downloads:/mnt/Downloads
+      - type: volume
+        source: media-library
+        target: /mnt/MediaLibrary/HQ_Movies
+        volume:
+          subpath: HQ_Movies
+          nocopy: true
+    restart: unless-stopped
+
   bazarr:
     container_name: bazarr
     hostname: bazarr

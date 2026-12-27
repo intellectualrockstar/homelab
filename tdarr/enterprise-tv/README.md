@@ -36,7 +36,7 @@ episode with Sonarr before enabling more workers.
 
 ## Policy
 
-* Video: exactly Tdarr's 1080p classification, H.264, greater than 7 Mbps,
+* Video: exactly Tdarr's 1080p classification, H.264 or VC-1, greater than 7 Mbps,
   single primary video stream. Existing HEVC and other resolutions are copied.
 * Bitrate: ffprobe video bitrate, Matroska BPS/BPS-eng, MediaInfo video bitrate,
   then overall bitrate (includes audio). If no bitrate at all, log and skip
@@ -46,6 +46,9 @@ episode with Sonarr before enabling more workers.
 * Windows: AMF HEVC, D3D11VA decoding, CQP I=26/P=28 (corrected from the
   earlier out-of-range P=281 typo). Requires a GPU worker; no CPU HEVC fallback.
   A short synthetic encoder probe verifies the selected hardware.
+* VC-1 uses software decoding with the same hardware HEVC encoder and quality
+  settings on both nodes. H.264 keeps hardware decoding. No automatic
+  deinterlacing is added. Verify interlaced sources separately before rollout.
 * Every TrueHD stream: EAC3 640 kbps, up to 6 channels, 48 kHz. Other audio,
   subtitle and attachment streams are mapped and copied. This is lossy and
   removes TrueHD Atmos/7.1; do not apply it to an archival library.

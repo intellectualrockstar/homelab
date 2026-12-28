@@ -6,6 +6,7 @@ services:
     ports:
       - "8989:8989"
     environment:
+      SONARR__APP__INSTANCENAME: "Sonarr"
       PUID: "1001"
       PGID: "1001"
       TZ: America/New_York
@@ -34,6 +35,7 @@ services:
     ports:
       - "8990:8989"
     environment:
+      SONARR__APP__INSTANCENAME: "Sonarr-PPS"
       PUID: "1001"
       PGID: "1001"
       TZ: America/New_York
@@ -55,6 +57,7 @@ services:
     ports:
       - "7878:7878"
     environment:
+      RADARR__APP__INSTANCENAME: "Radarr"
       PUID: "1001"
       PGID: "1001"
       TZ: America/New_York
@@ -77,6 +80,7 @@ services:
     ports:
       - "7879:7878"
     environment:
+      RADARR__APP__INSTANCENAME: "Radarr-PPS"
       PUID: "1001"
       PGID: "1001"
       TZ: America/New_York

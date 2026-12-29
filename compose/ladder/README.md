@@ -32,7 +32,7 @@ sudoedit /opt/docker/ladder/.env
 sudo docker compose --project-directory /opt/docker/ladder up -d
 ```
 
-Ladder is an HTTP proxy for authorized website testing and content delivery analysis. It initially permits only example.com; edit `LADDER_ALLOWED_DOMAINS` in the runtime `.env` to list the authorized domains (comma-separated, no spaces), then recreate Ladder. The application allowlist is not a comprehensive egress firewall: upstream redirects can still be followed. Do not grant untrusted users access. Do not submit credentials or private URLs through the proxy. No remote ruleset or FlareSolverr is loaded by default.
+Ladder is an HTTP proxy for authorized website testing and content delivery analysis. It initially permits only example.com; edit `LADDER_ALLOWED_DOMAINS` in the runtime `.env` to list the authorized domains (comma-separated, no spaces), then recreate Ladder. For unrestricted destinations, explicitly set `LADDER_ALLOWED_DOMAINS=` in the runtime `.env`; this permits requests to any destination including addresses reachable on the private network. Use this only on a trusted LAN/VPN, and enforce any required destination restrictions with network-level egress controls. The application allowlist is not a comprehensive egress firewall: upstream redirects can still be followed. Do not grant untrusted users access. Do not submit credentials or private URLs through the proxy. No remote ruleset or FlareSolverr is loaded by default.
 
 ```bash
 sudoedit /opt/docker/ladder/.env

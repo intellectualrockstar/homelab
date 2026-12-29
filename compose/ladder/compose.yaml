@@ -6,7 +6,7 @@ services:
     environment:
       PORT: "8080"
       USERPASS: "${LADDER_USERPASS?Set LADDER_USERPASS in .env (empty disables authentication)}"
-      ALLOWED_DOMAINS: ${LADDER_ALLOWED_DOMAINS:?Set LADDER_ALLOWED_DOMAINS in .env}
+      ALLOWED_DOMAINS: "${LADDER_ALLOWED_DOMAINS?Set LADDER_ALLOWED_DOMAINS in .env (empty allows any domain)}"
       ALLOWED_DOMAINS_RULESET: "false"
       EXPOSE_RULESET: "false"
       NOLOGS: "true"

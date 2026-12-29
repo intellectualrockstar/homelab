@@ -1,0 +1,30 @@
+services:
+  ladder:
+    container_name: ladder
+    hostname: ladder
+    image: ghcr.io/everywall/ladder:v0.0.23
+    environment:
+      PORT: "8080"
+      USERPASS: ${LADDER_USERPASS:?Set LADDER_USERPASS in .env}
+      ALLOWED_DOMAINS: ${LADDER_ALLOWED_DOMAINS:?Set LADDER_ALLOWED_DOMAINS in .env}
+      ALLOWED_DOMAINS_RULESET: "false"
+      EXPOSE_RULESET: "false"
+      NOLOGS: "true"
+      LOG_URLS: "false"
+    expose:
+      - "8080"
+    networks:
+      existing_proxy:
+        aliases:
+          - ladder
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+networks:
+  existing_proxy:
+    external: true
+    name: ${PROXY_NETWORK:?Set PROXY_NETWORK in .env}

@@ -71,6 +71,7 @@ The updater validates the stack name, updates Ubuntu packages, pulls current ima
 - **Media automation:** Sonarr, Radarr, Bazarr, Prowlarr, SABnzbd, Seerr, and Tdarr
 - **Plex:** host-networked media server with read-only NFS media
 - **Nginx Proxy Manager:** reverse proxy and certificate management
+- **Ladder:** [private HTTP testing proxy](compose/ladder/README.md) on the existing proxy VM
 - **Technitium:** DNS and DHCP using host networking
 - **Backrest + Restic REST Server:** backup administration and NFS-backed repository storage (Work in Progress)
 

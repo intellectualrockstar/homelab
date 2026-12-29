@@ -64,6 +64,7 @@ The updater validates the stack name, updates Ubuntu packages, pulls current ima
 | `config/` | Shared homelab defaults |
 | `lib/` | Shell logging and bootstrap helpers |
 | `docs/` | Architecture and release-safety notes |
+| [Recovery Operations](Recovery%20Operations/README.md) | Incident inventory and read-only recovery audits |
 
 ## Current stacks
 

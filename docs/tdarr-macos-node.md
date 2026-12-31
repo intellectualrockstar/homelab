@@ -211,12 +211,17 @@ during the operation, including the graceful drain. Tdarr itself never runs
 as root. If authorization expires, unmount fails without a late password
 prompt; rerun stop to release the mounts. Status and logs do not need sudo.
 When finished, run `tdarr-stop` from any terminal.
-It sets all four limits to zero, waits for two consecutive idle checks,
+With the node schedule disabled, it sets all four limits to zero, waits for two consecutive idle checks,
 terminates the validated local parent, waits for the parent and Rust
 backend to exit, and normally unmounts the two managed NFS shares. It does
-not force unmount, and never pauses other nodes. `tdarr-stop --force` skips
-the drain wait and may interrupt active jobs, but retains process and mount
-safety checks. Previous nonzero worker limits are recorded for reference
+not force unmount, and never pauses other nodes. `tdarr-stop --force` is a
+local-only shutdown: it makes no Tdarr CLI/API calls, works with an enabled
+schedule or disconnected server, and leaves worker limits and schedule
+unchanged. It sends TERM to the validated local parent and waits up to 60
+seconds for the parent and Rust backend to exit before normally unmounting
+both managed shares. It may interrupt active jobs; if processes remain or a
+mount is busy, it refuses to force-unmount. Previous nonzero worker limits
+from graceful stops are recorded for reference
 in ~/tdarr/Previous-Worker-Limits.json; they are not restored automatically.
 
 On first migration, manually drain and stop any existing unmanaged node

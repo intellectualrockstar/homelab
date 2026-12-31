@@ -226,21 +226,23 @@ stop() {
         pid="$(cat "$PIDFILE")"
         [[ "$pid" =~ ^[0-9]+$ && "$current" == "$pid" ]] ||
             die "Managed PID does not match exactly one local parent. No processes killed."
-        status
-        require_connected
-        [[ "$(state_field scheduleEnabled)" == false ]] ||
-            die "Disable the node schedule before changing worker limits"
-        for type in "${TYPES[@]}"; do
-            count="$(state_field "limitsNow.$type")"
-            [[ "$count" =~ ^[0-9]+$ ]] || die "Unexpected worker limit"
-            total=$((total+count))
-        done
-        if (( total > 0 )); then
-            printf '%s\n' "$STATE" | /usr/bin/plutil -extract limitsNow json -o - - > "$ROOT/Previous-Worker-Limits.json"
-        fi
-        echo "Setting worker limits to zero..."
-        for type in "${TYPES[@]}"; do cli worker limit "$NODE" "$type" 0; done
-        if [[ "$mode" == graceful ]]; then
+        if [[ "$mode" == force ]]; then
+            echo "WARNING: --force skips server controls and may interrupt active transcodes."
+        else
+            status
+            require_connected
+            [[ "$(state_field scheduleEnabled)" == false ]] ||
+                die "Disable the node schedule before changing worker limits"
+            for type in "${TYPES[@]}"; do
+                count="$(state_field "limitsNow.$type")"
+                [[ "$count" =~ ^[0-9]+$ ]] || die "Unexpected worker limit"
+                total=$((total+count))
+            done
+            if (( total > 0 )); then
+                printf '%s\n' "$STATE" | /usr/bin/plutil -extract limitsNow json -o - - > "$ROOT/Previous-Worker-Limits.json"
+            fi
+            echo "Setting worker limits to zero..."
+            for type in "${TYPES[@]}"; do cli worker limit "$NODE" "$type" 0; done
             echo "Waiting for active jobs to finish..."
             while (( zeros < 2 )); do
                 status
@@ -254,8 +256,6 @@ stop() {
                 if [[ "$count" == 0 ]]; then zeros=$((zeros+1)); else zeros=0; fi
                 if (( zeros < 2 )); then sleep 5; fi
             done
-        else
-            echo "WARNING: --force may interrupt active transcodes."
         fi
 
         [[ "$(parents)" == "$pid" ]] || die "Local process changed during shutdown"
@@ -274,10 +274,12 @@ stop() {
 }
 
 [[ "$(uname -s)" == Darwin && "$(id -u)" != 0 ]] || die "Run as your normal macOS user"
-[[ -x "$BIN" && -x "$CLI" && -r "$CONF" ]] || die "Missing native Tdarr installation under $ROOT"
-NODE="$(field nodeName "$CONF")"
-SERVER="$(field serverURL "$CONF")"
-[[ -n "$NODE" && -n "$SERVER" ]] || die "Missing nodeName or serverURL"
+if [[ "${1:-}" != stop || "${2:-}" != --force ]]; then
+    [[ -x "$BIN" && -x "$CLI" && -r "$CONF" ]] || die "Missing native Tdarr installation under $ROOT"
+    NODE="$(field nodeName "$CONF")"
+    SERVER="$(field serverURL "$CONF")"
+    [[ -n "$NODE" && -n "$SERVER" ]] || die "Missing nodeName or serverURL"
+fi
 case "${1:-}" in
     status) cli --output json node status "$NODE"; exit ;;
     logs) exec tail -f "$LOG" ;;
